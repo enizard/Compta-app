@@ -10,6 +10,7 @@ const LIVRAISONS = ['Non livré', 'Partiellement livré', 'Livré en totalité']
 const REGLEMENTS = ['Réglé', 'Partiellement réglé', 'Non réglé'];
 const { analyser, classer, extraireLignes, decouperPdf, extrairePages, regrouperPages, PAIEMENTS } = require('./analyse');
 const releves = require('./releves');
+const { tamponner } = require('./tampon');
 const fournisseurs = require('./fournisseurs');
 const boite = require('./boite');
 
@@ -460,6 +461,7 @@ async function creerOperationsAuto(lotId) {
         r.numero_facture || null, ['recu', 'facturette', 'ticket'].includes(r.type_document) ? r.date : null,
         vente ? 'recette' : 'depense', vente ? 'Non réglé' : ['recu', 'facturette', 'ticket'].includes(r.type_document) ? 'Réglé' : null]);
     if (!vente) await fournisseurs.lierOperation(ins[0].id, r.fournisseur);
+    await pool.query('UPDATE operations SET doc_a_societe=$1, doc_a_paiement=$2 WHERE id=$3', [!!r.societe, !!(r.paiement || r.carte), ins[0].id]);
     await pool.query("UPDATE depots SET statut='enregistre', operation_id=$2 WHERE id=$1", [d.id, ins[0].id]);
     crees++;
   }
@@ -813,9 +815,15 @@ app.post('/operations', requireAuth, upload.single('justificatif'), async (req, 
   }
   let f = req.file ? { nom: req.file.originalname, type: req.file.mimetype, data: req.file.buffer } : null;
   const depotId = Number(req.body.depot_id) || null;
-  if (!f && depotId) {
-    const { rows } = await pool.query('SELECT nom, mimetype, data FROM depots WHERE id=$1', [depotId]);
-    if (rows[0]) f = { nom: rows[0].nom, type: rows[0].mimetype, data: rows[0].data };
+  // Ce que porte le document lui-même (lu au dépôt) : société et moyen de paiement, imprimés ou manuscrits.
+  let docSociete = null, docPaiement = null;
+  if (depotId) {
+    const { rows } = await pool.query('SELECT nom, mimetype, data, resultat FROM depots WHERE id=$1', [depotId]);
+    if (rows[0]) {
+      if (!f) f = { nom: rows[0].nom, type: rows[0].mimetype, data: rows[0].data };
+      const r = rows[0].resultat || {};
+      docSociete = !!r.societe; docPaiement = !!(r.paiement || r.carte);
+    }
   }
   // Justificatif d'un débit déjà enregistré d'office depuis le relevé (session annuelle, rien à faire) : on complète
   // cette opération plutôt que d'en créer une seconde.
@@ -824,10 +832,12 @@ app.post('/operations', requireAuth, upload.single('justificatif'), async (req, 
   if (provisoire) {
     await pool.query(`UPDATE operations SET entite_id=COALESCE($1, entite_id), date_op=$2, type=$3, categorie_id=COALESCE($4, categorie_id),
         libelle=$5, tiers=COALESCE($6, tiers), tva=$7, notes=$8, carte=COALESCE($9, carte), livraison=$10,
-        numero_facture=COALESCE($11, numero_facture), justif_nom=$12, justif_type=$13, justif_data=$14, justif_attendu=FALSE, updated_at=NOW()
+        numero_facture=COALESCE($11, numero_facture), justif_nom=$12, justif_type=$13, justif_data=$14, justif_attendu=FALSE,
+        justif_orig=NULL, doc_a_societe=$16, doc_a_paiement=$17, updated_at=NOW()
       WHERE id=$15`,
       [v[0], v[1], v[2], v[3], v[4], v[5], v[7], v[8] || 'Justificatif déposé et rattaché à l\'opération du relevé', v[10], v[11], v[14],
-        f.nom, f.type, f.data, provisoire]);
+        f.nom, f.type, f.data, provisoire, docSociete, docPaiement]);
+    await tamponner(provisoire, libPaiement);
     if (v[2] === 'depense') await fournisseurs.lierOperation(provisoire, v[5]);
     flash(req, 'Justificatif rattaché à l\'opération déjà présente sur le relevé.');
     if (depotId) {
@@ -842,6 +852,8 @@ app.post('/operations', requireAuth, upload.single('justificatif'), async (req, 
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) RETURNING id`,
     [...v, f ? f.nom : null, f ? f.type : null, f ? f.data : null, req.session.user.id]);
   const opId = ins[0].id;
+  await pool.query('UPDATE operations SET doc_a_societe=$1, doc_a_paiement=$2 WHERE id=$3', [docSociete, docPaiement, opId]);
+  await tamponner(opId, libPaiement);
   if (v[2] === 'depense') await fournisseurs.lierOperation(opId, v[5]);
   await apprendreCarte(v[10], v[9]);
   await enregistrerReglements(opId, req.body, v[6]);
@@ -886,11 +898,13 @@ app.post('/operations/:id', requireAuth, upload.single('justificatif'), async (r
   await apprendreCarte(v[10], v[9]);
   await enregistrerReglements(req.params.id, req.body, v[6]);
   if (req.file) {
-    await pool.query('UPDATE operations SET justif_nom=$1, justif_type=$2, justif_data=$3 WHERE id=$4',
+    await pool.query('UPDATE operations SET justif_nom=$1, justif_type=$2, justif_data=$3, justif_orig=NULL WHERE id=$4',
       [req.file.originalname, req.file.mimetype, req.file.buffer, req.params.id]);
   } else if (req.body.suppr_justif) {
-    await pool.query('UPDATE operations SET justif_nom=NULL, justif_type=NULL, justif_data=NULL WHERE id=$1', [req.params.id]);
+    await pool.query('UPDATE operations SET justif_nom=NULL, justif_type=NULL, justif_data=NULL, justif_orig=NULL WHERE id=$1', [req.params.id]);
   }
+  // Société / moyen de paiement saisis mais absents du document : ajoutés sur le justificatif.
+  await tamponner(req.params.id, libPaiement);
   flash(req, 'Opération mise à jour.');
   res.redirect('/operations');
 });

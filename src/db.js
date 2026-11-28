@@ -199,6 +199,9 @@ async function init() {
       UNIQUE (entite_id, numero)
     );
     ALTER TABLE operations ADD COLUMN IF NOT EXISTS facture_vente_id INTEGER;
+    ALTER TABLE operations ADD COLUMN IF NOT EXISTS justif_orig BYTEA;
+    ALTER TABLE operations ADD COLUMN IF NOT EXISTS doc_a_societe BOOLEAN;
+    ALTER TABLE operations ADD COLUMN IF NOT EXISTS doc_a_paiement BOOLEAN;
     ALTER TABLE fournisseurs ADD COLUMN IF NOT EXISTS encaissement_auto BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE operations ADD COLUMN IF NOT EXISTS fournisseur_id INTEGER REFERENCES fournisseurs(id) ON DELETE SET NULL;
     CREATE TABLE IF NOT EXISTS reglements (

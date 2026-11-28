@@ -360,6 +360,13 @@ async function factureDuRecu(r, sauf = null) {
 
 // Facturette CB : jamais une opération. Rattachée comme reçu à l'opération correspondante,
 // sinon mise en attente (statut 'facturette') et retentée à chaque nouvelle opération.
+// Même n° de ticket que l'opération trouvée : c'est le même ticket scanné deux fois, pas un reçu.
+const normNum = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+async function memeTicket(opId, r) {
+  if (!normNum(r.numero_facture)) return false;
+  const { rows } = await pool.query('SELECT numero_facture FROM operations WHERE id=$1', [opId]);
+  return !!rows[0] && normNum(rows[0].numero_facture) === normNum(r.numero_facture);
+}
 let facturettesEnCours = false;
 async function traiterFacturettes() {
   if (facturettesEnCours) return; facturettesEnCours = true;
@@ -368,7 +375,9 @@ async function traiterFacturettes() {
       WHERE statut IN ('a_valider', 'facturette') AND erreur IS NULL AND resultat->>'type_document' = 'facturette' ORDER BY id`);
     for (const d of rows) {
       const opId = await factureDuRecu(d.resultat);
-      if (opId) {
+      if (opId && await memeTicket(opId, d.resultat)) {
+        await pool.query("UPDATE depots SET statut='ignore', operation_id=NULL WHERE id=$1", [d.id]);
+      } else if (opId) {
         await rattacherRecu(opId, d.resultat, { nom: d.nom, mimetype: d.mimetype, data: d.data });
         await pool.query("UPDATE depots SET statut='enregistre', operation_id=$2 WHERE id=$1", [d.id, opId]);
       } else await pool.query("UPDATE depots SET statut='facturette', operation_id=NULL WHERE id=$1", [d.id]);
@@ -386,6 +395,12 @@ async function nettoyerFacturettes() {
   for (const o of rows) {
     const r = o.resultat || { type_document: 'facturette', montant_ttc: Number(o.montant_ttc), date: o.date, fournisseur: o.tiers, carte: o.carte };
     const cible = await factureDuRecu(r, o.id);
+    if (cible && await memeTicket(cible, r)) {
+      // Doublon du ticket déjà enregistré : supprimé sans rattacher.
+      if (o.depot_id) await pool.query("UPDATE depots SET statut='ignore', operation_id=NULL WHERE id=$1", [o.depot_id]);
+      await pool.query('DELETE FROM operations WHERE id=$1', [o.id]);
+      continue;
+    }
     if (cible && o.justif_data) await rattacherRecu(cible, r, { nom: o.justif_nom, mimetype: o.justif_type, data: o.justif_data });
     if (o.depot_id) await pool.query('UPDATE depots SET statut=$2, operation_id=$3 WHERE id=$1', [o.depot_id, cible ? 'enregistre' : 'facturette', cible || null]);
     // Sans dépôt d'origine, le fichier est conservé dans un dépôt en attente.
@@ -958,6 +973,12 @@ app.post('/operations', requireAuth, upload.single('justificatif'), async (req, 
   res.redirect(req.body.encore ? `/operations/new?entite=${v[0]}` : '/operations');
 });
 
+app.post('/operations/:id/recu/retirer', requireAuth, async (req, res) => {
+  await pool.query('UPDATE operations SET recu_nom=NULL, recu_type=NULL, recu_data=NULL WHERE id=$1', [req.params.id]);
+  flash(req, 'Reçu retiré.');
+  res.redirect(`/operations/${req.params.id}/edit`);
+});
+
 app.get('/operations/:id/edit', requireAuth, async (req, res) => {
   const { rows } = await pool.query(`${OPS_SELECT} WHERE o.id = $1`, [req.params.id]);
   if (!rows[0]) return res.status(404).send('Introuvable');
@@ -1473,6 +1494,24 @@ async function societesDepuisJustificatifs() {
 }
 setTimeout(async () => {
   try {
+    const { rows: rep } = await pool.query("SELECT 1 FROM app_config WHERE cle='facturettes_doublons_1'");
+    if (!rep[0]) {
+      await pool.query("INSERT INTO app_config (cle, valeur) VALUES ('facturettes_doublons_1', '1') ON CONFLICT DO NOTHING");
+      // Reçus rattachés qui sont en fait le même ticket (même n°) : on les retire ; l'opération est bien un ticket de caisse.
+      const { rows: dbl } = await pool.query(`SELECT o.id, d.id AS depot_id FROM operations o
+        JOIN depots d ON d.operation_id = o.id AND d.resultat->>'type_document' = 'facturette'
+        WHERE o.recu_nom IS NOT NULL AND regexp_replace(lower(COALESCE(o.numero_facture, '')), '[^a-z0-9]', '', 'g') <> ''
+          AND regexp_replace(lower(o.numero_facture), '[^a-z0-9]', '', 'g') = regexp_replace(lower(COALESCE(d.resultat->>'numero_facture', '')), '[^a-z0-9]', '', 'g')`);
+      for (const x of dbl) {
+        await pool.query(`UPDATE operations SET recu_nom=NULL, recu_type=NULL, recu_data=NULL, type_document='ticket',
+          livraison=COALESCE(livraison, 'Livré en totalité') WHERE id=$1`, [x.id]);
+        await pool.query("UPDATE depots SET statut='ignore', operation_id=NULL WHERE id=$1", [x.depot_id]);
+      }
+      console.log(`Facturettes : ${dbl.length} doublons de ticket retirés`);
+      // Opération 655 (Auchan Vélizy, ticket 14889) signalée : le reçu joint est le même ticket.
+      await pool.query(`UPDATE operations SET recu_nom=NULL, recu_type=NULL, recu_data=NULL, type_document='ticket',
+        livraison=COALESCE(livraison, 'Livré en totalité') WHERE id=655 AND numero_facture='14889'`);
+    }
     const { rows } = await pool.query("SELECT 1 FROM app_config WHERE cle='facturettes_1'");
     if (!rows[0]) {
       await pool.query("INSERT INTO app_config (cle, valeur) VALUES ('facturettes_1', '1') ON CONFLICT DO NOTHING");

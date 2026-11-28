@@ -152,7 +152,8 @@
     <% const debiteRempli = op.montant_debite != null && op.montant_debite !== ''; %>
     <div class="reg-detail" id="lienDebite" <%= debiteRempli ? 'hidden' : '' %>><small><a href="#" onclick="const c = document.getElementById('champDebite'); c.dataset.ouvert = '1'; c.hidden = false; this.parentElement.parentElement.hidden = true; c.querySelector('input').focus(); return false;">Montant débité différent ?</a></small></div>
     <label class="reg-detail" id="champDebite" <%= debiteRempli ? '' : 'hidden' %>>Montant débité (€) <small class="muted">crédit, avoir, devise…</small><input name="montant_debite" inputmode="decimal" value="<%= debiteRempli ? String(op.montant_debite).replace('.', ',') : '' %>"></label>
-    <% if (op.recu_nom) { %><div class="reg-detail"><small>Reçu de paiement : <a href="/operations/<%= op.id %>/recu" target="_blank"><%= op.recu_nom %></a></small></div><% } %>
+    <% if (op.recu_nom) { %><div class="reg-detail"><small>Reçu de paiement : <a href="/operations/<%= op.id %>/recu" target="_blank"><%= op.recu_nom %></a>
+      — <button type="submit" class="lien" form="retirerRecu" onclick="return confirm('Retirer ce reçu de l\'opération ?')">retirer</button></small></div><% } %>
     <div class="wide reg-detail">
       <label class="inline"><input type="checkbox" name="plusieurs_fois" value="1" id="plusieurs" <%= op.reglements && op.reglements.length ? 'checked' : '' %>> Réglé en plusieurs fois</label>
       <div id="echeancier" <%= op.reglements && op.reglements.length ? '' : 'hidden' %>>
@@ -271,4 +272,5 @@
     sel.addEventListener('change', maj); maj();
   })();
 </script>
+<% if (op.id && op.recu_nom) { %><form id="retirerRecu" method="post" action="/operations/<%= op.id %>/recu/retirer" hidden></form><% } %>
 <%- include('partials/footer') %>

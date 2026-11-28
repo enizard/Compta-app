@@ -234,8 +234,10 @@ async function init() {
   await pool.query("UPDATE lots SET statut='interrompu' WHERE statut='en_cours'");
   // Ménage : lots entièrement traités depuis plus de 7 jours.
   await pool.query(`DELETE FROM depots d USING lots l WHERE d.lot_id = l.id AND l.created_at < NOW() - INTERVAL '7 days'
+    AND d.statut <> 'facturette'
     AND NOT EXISTS (SELECT 1 FROM depots d2 WHERE d2.lot_id = l.id AND d2.statut = 'a_valider')`);
-  await pool.query("DELETE FROM depots WHERE lot_id IS NULL");
+  // Les facturettes CB en attente de leur opération sont conservées.
+  await pool.query("DELETE FROM depots WHERE lot_id IS NULL AND statut <> 'facturette'");
   await pool.query("UPDATE operations SET paiement='Virement / prélèvement CIC' WHERE paiement='Virement / prélèvement'");
   await pool.query("UPDATE operations SET reglement = CASE reglement WHEN 'À régler' THEN 'Non réglé' WHEN 'Déjà réglé' THEN 'Réglé' WHEN 'Réglé en totalité' THEN 'Réglé' ELSE reglement END WHERE reglement IN ('À régler','Déjà réglé','Réglé en totalité')");
   await pool.query(`UPDATE emails_recus SET statut='pas_facture'

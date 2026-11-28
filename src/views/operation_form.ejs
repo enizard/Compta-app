@@ -1,6 +1,25 @@
 <%- include('partials/header') %>
 <% const depot = typeof locals.depot !== 'undefined' ? locals.depot : null; %>
-<div class="<%= depot ? 'split' : '' %>">
+<% const apercuOp = !depot && op.id && op.justif_nom; %>
+<% if (!depot) { %>
+  <p class="retour"><a href="/operations" onclick="if (document.referrer.includes('/operations') && !document.referrer.includes('/edit')) { history.back(); return false; }">← Retour à la liste</a></p>
+<% } %>
+<div class="<%= depot || apercuOp ? 'split' : '' %>">
+<% if (apercuOp) { %>
+  <div class="card apercu">
+    <% const fichiers = [['justificatif', op.justif_nom, op.justif_type]].concat(op.recu_nom ? [['recu', op.recu_nom, op.recu_type]] : []); %>
+    <% fichiers.forEach(([route, nom, type], i) => { %>
+      <% if (fichiers.length > 1) { %><p class="muted" style="margin:4px 0"><small><%= i ? 'Reçu de paiement' : 'Facture' %> — <a href="/operations/<%= op.id %>/<%= route %>" target="_blank"><%= nom %> ↗</a></small></p><% } %>
+      <% if (/pdf/.test(type || '') || /\.pdf$/i.test(nom)) { %>
+        <iframe src="/operations/<%= op.id %>/<%= route %>#view=FitH" title="<%= nom %>"></iframe>
+      <% } else if (/^image\//.test(type || '')) { %>
+        <a href="/operations/<%= op.id %>/<%= route %>" target="_blank"><img src="/operations/<%= op.id %>/<%= route %>" alt="<%= nom %>"></a>
+      <% } else { %>
+        <iframe src="/operations/<%= op.id %>/<%= route %>" title="<%= nom %>" style="background:#fff"></iframe>
+      <% } %>
+    <% }) %>
+  </div>
+<% } %>
 <% if (depot) { %>
   <div class="card apercu">
     <% if (depot.mimetype === 'application/pdf') { %>
@@ -9,9 +28,6 @@
       <a href="/depot/<%= depot.id %>/fichier" target="_blank"><img src="/depot/<%= depot.id %>/fichier" alt="Document déposé"></a>
     <% } %>
   </div>
-<% } %>
-<% if (!depot) { %>
-  <p class="retour"><a href="/operations" onclick="if (document.referrer.includes('/operations') && !document.referrer.includes('/edit')) { history.back(); return false; }">← Retour à la liste</a></p>
 <% } %>
 <div class="card">
   <% const position = typeof locals.position !== 'undefined' ? locals.position : null; %>

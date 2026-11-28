@@ -138,12 +138,15 @@
         <% }) %>
       </div>
     </div>
-    <label class="reg-detail">Moyen de paiement
-      <select name="paiement">
-        <option value="">Je ne sais plus (déterminé au rapprochement bancaire)</option>
-        <% PAIEMENTS.forEach(p => { %><option value="<%= p %>" <%= op.paiement === p ? 'selected' : '' %>><%= p %></option><% }) %>
-      </select>
-    </label>
+    <div class="wide reg-detail">
+      <span class="lbl">Moyen de paiement</span>
+      <div class="segments segments-pay">
+        <% PAIEMENTS.forEach(p => { %>
+          <label class="seg seg-pay"><input type="radio" name="paiement" value="<%= p %>" <%= op.paiement === p ? 'checked' : '' %>><span data-moyen="<%= p %>"><%= p %></span></label>
+        <% }) %>
+        <label class="seg seg-pay"><input type="radio" name="paiement" value="" <%= !op.paiement || !PAIEMENTS.includes(op.paiement) ? 'checked' : '' %>><span title="Déterminé au rapprochement bancaire">Je ne sais plus</span></label>
+      </div>
+    </div>
     <label id="champCarte">Carte utilisée<input name="carte" value="<%= op.carte || '' %>" placeholder="ex. VISA **** 1234"></label>
     <label class="reg-detail">Date de paiement<input type="date" name="date_paiement" value="<%= op.date_paiement || '' %>"></label>
     <% const debiteRempli = op.montant_debite != null && op.montant_debite !== ''; %>
@@ -205,7 +208,14 @@
     const COURT = { 'Simple and New': 'SAN', 'SCI E NIZARD': 'SCI' };
     function majMoyens() {
       const id = f.entite_id.value, nom = NOMS[id], dispo = MOYENS[id];
-      document.querySelectorAll('select[name="paiement"], select[name="reg_paiement[]"]').forEach((sel) => {
+      document.querySelectorAll('.seg-pay').forEach((lab) => {
+        const i = lab.querySelector('input'), sp = lab.querySelector('span');
+        if (!i.value) return;
+        const ok = !dispo || dispo.includes(i.value) || i.checked;
+        lab.hidden = !ok; i.disabled = !ok;
+        sp.textContent = nom && !['Avance CC', 'Autre'].includes(i.value) ? `${i.value} ${COURT[nom] || nom}` : i.value;
+      });
+      document.querySelectorAll('select[name="reg_paiement[]"]').forEach((sel) => {
         [...sel.options].forEach((o) => {
           if (!o.value) return;
           const ok = !dispo || dispo.includes(o.value) || o.selected;
@@ -226,7 +236,7 @@
       const carte = ['CB CIC', 'AMEX'].includes(f.paiement.value) || f.carte.value.trim() !== '';
       document.getElementById('champCarte').hidden = aRegler || !carte;
     }
-    f.paiement.addEventListener('change', majCarte); f.querySelectorAll('input[name="reglement"]').forEach((r) => r.addEventListener('change', majCarte)); majCarte();
+    f.querySelectorAll('input[name="paiement"]').forEach((r) => r.addEventListener('change', majCarte)); f.querySelectorAll('input[name="reglement"]').forEach((r) => r.addEventListener('change', majCarte)); majCarte();
     const ech = document.getElementById('echeancier'), corps = document.getElementById('lignesReg');
     function reste() {
       const tot = [...corps.querySelectorAll('input[name="reg_montant[]"]')].reduce((a, i) => a + num(i.value), 0);

@@ -298,3 +298,10 @@ form.filtres .effacer { font-size: 13px; color: #8a7a68; white-space: nowrap; }
 @media (max-width: 900px) { form.filtres .filtre { flex: 1 1 calc(50% - 12px); min-width: 0; } form.filtres .recherche { flex-basis: 100%; } }
 .alertes ul { margin: 6px 0 0 18px; padding: 0; }
 .alertes li { margin: 2px 0; }
+.segments-pay { display: flex; flex-wrap: wrap; width: fit-content; max-width: 100%; }
+.segments-pay .seg span { border-bottom: 1px solid #cfd4dc; margin-bottom: -1px; }
+.seg-pay input:checked + span { background: #1d4ed8; color: #fff; }
+@media (max-width: 600px) {
+  .segments-pay { flex-direction: column; width: 100%; }
+  .segments-pay .seg span { border-right: 0; }
+}

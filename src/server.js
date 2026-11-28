@@ -1496,7 +1496,9 @@ app.get('/resultat', requireAuth, async (req, res) => {
         AND EXTRACT(MONTH FROM o.date_op) >= e.debut_exercice THEN 1 ELSE 0 END AS a
       FROM operations o LEFT JOIN entites e ON e.id = o.entite_id) x ORDER BY a DESC`);
   const annees = ans.map((x) => x.a);
-  const annee = Number(req.query.annee) || annees[0] || new Date().getFullYear();
+  // Dernier exercice choisi conservé (session) quand on revient sur la page sans en préciser un.
+  if (Number(req.query.annee)) req.session.resultatAnnee = Number(req.query.annee);
+  const annee = Number(req.query.annee) || req.session.resultatAnnee || annees[0] || new Date().getFullYear();
   const periodes = entites.map((e) => ({ id: e.id, ...periodeExercice(e.debut_exercice, annee) }));
   periodes.push({ id: 0, ...periodeExercice(1, annee) });
   for (const e of entites) {

@@ -78,13 +78,21 @@ async function moyensParEntite() {
 
 function flash(req, msg, type = 'ok') { req.session.flash = { msg, type }; }
 
-function requireAuth(req, res, next) {
+// Profil relu à chaque requête : un changement de profil (ou une suppression) s'applique tout de suite.
+async function requireAuth(req, res, next) {
   if (!req.session.user) return res.redirect('/login');
+  const { rows } = await pool.query('SELECT is_admin FROM users WHERE id=$1', [req.session.user.id]);
+  if (!rows[0]) { req.session.destroy(() => res.redirect('/login')); return; }
+  req.session.user.is_admin = rows[0].is_admin;
+  res.locals.user = req.session.user;
   next();
 }
+// Profil « admin » : tout. Profil « utilisateur » : pas de compte de résultat, ni d'utilisateurs, ni d'administration.
 function requireAdmin(req, res, next) {
-  if (!req.session.user || !req.session.user.is_admin) return res.status(403).send('Accès réservé aux administrateurs');
-  next();
+  requireAuth(req, res, () => {
+    if (!req.session.user.is_admin) return res.status(403).send('Accès réservé au profil admin');
+    next();
+  });
 }
 
 async function countUsers() {
@@ -1510,7 +1518,7 @@ function periodeExercice(debut, annee) {
 }
 const frDate = (iso) => iso.split('-').reverse().join('/');
 
-app.get('/resultat', requireAuth, async (req, res) => {
+app.get('/resultat', requireAdmin, async (req, res) => {
   const { rows: entites } = await pool.query('SELECT id, nom, debut_exercice FROM entites ORDER BY nom');
   // Exercices proposés : clos l'année de chaque opération (ou l'année suivante pour les exercices décalés).
   const { rows: ans } = await pool.query(`SELECT DISTINCT a FROM (
@@ -1576,19 +1584,35 @@ app.get('/resultat', requireAuth, async (req, res) => {
 
 // ---------- administration ----------
 app.get('/admin', requireAdmin, async (req, res) => {
-  const { rows: users } = await pool.query('SELECT id, nom, email, is_admin, created_at FROM users ORDER BY nom');
   const { rows: societes } = await pool.query(`SELECT id, nom, debut_exercice, facture_prefixe, facture_prochain, facture_tva_intra,
       facture_mention_tva, facture_banque, facture_conditions, facture_penalites, facture_pied, (logo IS NOT NULL) AS a_logo,
       EXISTS (SELECT 1 FROM factures_vente f WHERE f.entite_id = entites.id AND f.statut = 'emise') AS a_factures
     FROM entites ORDER BY nom`);
-  res.render('admin', { users, societes, comptes: await listeComptes(), ...(await refs()) });
+  res.render('admin', { societes, comptes: await listeComptes(), ...(await refs()) });
+});
+
+// ---------- utilisateurs (profil admin uniquement) ----------
+app.get('/utilisateurs', requireAdmin, async (req, res) => {
+  const { rows: users } = await pool.query('SELECT id, nom, email, is_admin, created_at FROM users ORDER BY nom');
+  res.render('utilisateurs', { users });
+});
+
+app.post('/admin/users/:id/profil', requireAdmin, async (req, res) => {
+  if (Number(req.params.id) === req.session.user.id) {
+    flash(req, 'Vous ne pouvez pas changer votre propre profil.', 'err');
+    return res.redirect('/utilisateurs');
+  }
+  await pool.query('UPDATE users SET is_admin=$1 WHERE id=$2', [req.body.profil === 'admin', req.params.id]);
+  flash(req, 'Profil modifié.');
+  res.redirect('/utilisateurs');
 });
 
 app.post('/admin/users', requireAdmin, async (req, res) => {
-  const { nom, email, password, is_admin } = req.body;
+  const { nom, email, password } = req.body;
+  const is_admin = req.body.profil === 'admin';
   if (!nom || !email || !password || password.length < 8) {
     flash(req, 'Nom, email et mot de passe (8 caractères min.) requis.', 'err');
-    return res.redirect('/admin');
+    return res.redirect('/utilisateurs');
   }
   try {
     await pool.query('INSERT INTO users (nom, email, password_hash, is_admin) VALUES ($1, lower($2), $3, $4)',
@@ -1597,23 +1621,23 @@ app.post('/admin/users', requireAdmin, async (req, res) => {
   } catch (e) {
     flash(req, 'Cet email existe déjà.', 'err');
   }
-  res.redirect('/admin');
+  res.redirect('/utilisateurs');
 });
 
 app.post('/admin/users/:id/password', requireAdmin, async (req, res) => {
   const { password } = req.body;
-  if (!password || password.length < 8) { flash(req, 'Mot de passe : 8 caractères minimum.', 'err'); return res.redirect('/admin'); }
+  if (!password || password.length < 8) { flash(req, 'Mot de passe : 8 caractères minimum.', 'err'); return res.redirect('/utilisateurs'); }
   await pool.query('UPDATE users SET password_hash=$1 WHERE id=$2', [await bcrypt.hash(password, 12), req.params.id]);
   flash(req, 'Mot de passe modifié.');
-  res.redirect('/admin');
+  res.redirect('/utilisateurs');
 });
 
 app.post('/admin/users/:id/delete', requireAdmin, async (req, res) => {
-  if (Number(req.params.id) === req.session.user.id) { flash(req, 'Vous ne pouvez pas supprimer votre propre compte.', 'err'); return res.redirect('/admin'); }
+  if (Number(req.params.id) === req.session.user.id) { flash(req, 'Vous ne pouvez pas supprimer votre propre compte.', 'err'); return res.redirect('/utilisateurs'); }
   await pool.query('UPDATE operations SET created_by=NULL WHERE created_by=$1', [req.params.id]);
   await pool.query('DELETE FROM users WHERE id=$1', [req.params.id]);
   flash(req, 'Utilisateur supprimé.');
-  res.redirect('/admin');
+  res.redirect('/utilisateurs');
 });
 
 app.post('/admin/entites', requireAdmin, async (req, res) => {

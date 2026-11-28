@@ -16,7 +16,7 @@
   <a href="/factures-vente">Factures de ventes</a>
   <a href="/operations">Achats</a>
   <a href="/rapprochement">Relevés</a>
-  <a href="/resultat">Compte de résultat</a>
+  <% if (user.is_admin) { %><a href="/resultat">Compte de résultat</a><% } %>
   <span class="sep" aria-hidden="true"></span>
   <a href="/fournisseurs">Fournisseurs</a>
   <a href="/boite">Boîte factures</a>
@@ -24,7 +24,7 @@
   <a href="/a-scanner">À scanner</a>
   <a href="/synthese">Synthèse</a>
   <a href="/rien-a-faire">Rien à faire</a>
-  <% if (user.is_admin) { %><a href="/admin">Administration</a><% } %>
+  <% if (user.is_admin) { %><a href="/utilisateurs">Utilisateurs</a><a href="/admin">Administration</a><% } %>
   <span class="spacer"></span>
   <a href="/compte"><%= user.nom %></a>
   <form method="post" action="/logout" class="inline"><button class="link">Déconnexion</button></form>

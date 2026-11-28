@@ -1,0 +1,55 @@
+<%- include('partials/header') %>
+<div class="head"><h1>Utilisateurs</h1></div>
+<p class="muted">Profil <strong>admin</strong> : accès à tout. Profil <strong>utilisateur</strong> : tout sauf le compte de résultat, la gestion des utilisateurs et l'administration.</p>
+<table>
+  <thead><tr><th>Nom</th><th>Email</th><th>Profil</th><th>Nouveau mot de passe</th><th></th></tr></thead>
+  <tbody>
+  <% users.forEach(u => { %>
+    <tr>
+      <td><strong><%= u.nom %></strong><% if (u.id === user.id) { %> <small class="muted">(vous)</small><% } %></td>
+      <td><%= u.email %></td>
+      <td>
+        <% if (u.id === user.id) { %>admin<% } else { %>
+        <form method="post" action="/admin/users/<%= u.id %>/profil" class="inline">
+          <select name="profil" onchange="this.form.submit()">
+            <option value="admin" <%= u.is_admin ? 'selected' : '' %>>admin</option>
+            <option value="utilisateur" <%= u.is_admin ? '' : 'selected' %>>utilisateur</option>
+          </select>
+        </form>
+        <% } %>
+      </td>
+      <td>
+        <form method="post" action="/admin/users/<%= u.id %>/password" class="inline">
+          <input type="email" name="username" value="<%= u.email %>" autocomplete="username" hidden>
+          <input type="password" name="password" autocomplete="new-password" minlength="8" placeholder="8 caractères min." required>
+          <button class="secondary">Changer</button>
+        </form>
+      </td>
+      <td>
+        <% if (u.id !== user.id) { %>
+        <form method="post" action="/admin/users/<%= u.id %>/delete" class="inline" onsubmit="return confirm('Supprimer <%= u.nom %> ?')">
+          <button class="danger">Supprimer</button>
+        </form>
+        <% } %>
+      </td>
+    </tr>
+  <% }) %>
+  </tbody>
+</table>
+
+<div class="card">
+  <h3>Créer un utilisateur</h3>
+  <form method="post" action="/admin/users" class="grid">
+    <label>Nom<input name="nom" required></label>
+    <label>Email<input type="email" name="email" autocomplete="off" required></label>
+    <label>Mot de passe<input type="password" name="password" autocomplete="new-password" minlength="8" required></label>
+    <label>Profil
+      <select name="profil">
+        <option value="utilisateur">utilisateur</option>
+        <option value="admin">admin</option>
+      </select>
+    </label>
+    <div class="wide"><button>Créer</button></div>
+  </form>
+</div>
+<%- include('partials/footer') %>

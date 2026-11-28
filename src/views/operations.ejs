@@ -36,40 +36,51 @@
   </div>
 </div>
 
-<form class="filters" method="get" action="/operations" onchange="if (event.target.tagName === 'SELECT') this.submit()">
-  <select name="entite">
-    <option value="">Toutes les sociétés</option>
-    <% entites.forEach(e => { %><option value="<%= e.id %>" <%= String(q.entite) === String(e.id) ? 'selected' : '' %>><%= e.nom %></option><% }) %>
-    <option value="inconnue" <%= q.entite === 'inconnue' ? 'selected' : '' %>>Société à déterminer</option>
-  </select>
-  <select name="annee">
-    <option value="">Toutes les années</option>
-    <% const ans = [...new Set([new Date().getFullYear(), ...annees])].sort((a,b)=>b-a); %>
-    <% ans.forEach(a => { %><option <%= String(q.annee) === String(a) ? 'selected' : '' %>><%= a %></option><% }) %>
-  </select>
-  <select name="mois">
-    <option value="">Tous les mois</option>
-    <% ['Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'].forEach((m,i) => { %>
-      <option value="<%= i+1 %>" <%= String(q.mois) === String(i+1) ? 'selected' : '' %>><%= m %></option>
-    <% }) %>
-  </select>
-  <select name="type">
-    <option value="">Recettes et dépenses</option>
-    <option value="recette" <%= q.type === 'recette' ? 'selected' : '' %>>Recettes</option>
-    <option value="depense" <%= q.type === 'depense' ? 'selected' : '' %>>Dépenses</option>
-  </select>
-  <select name="categorie">
-    <option value="">Toutes catégories</option>
-    <% categories.forEach(c => { %><option value="<%= c.id %>" <%= String(q.categorie) === String(c.id) ? 'selected' : '' %>><%= c.nom %></option><% }) %>
-  </select>
-  <select name="rappro">
-    <option value="">Rapprochés et non rapprochés</option>
-    <option value="oui" <%= q.rappro === 'oui' ? 'selected' : '' %>>Rapprochés</option>
-    <option value="non" <%= q.rappro === 'non' ? 'selected' : '' %>>Non rapprochés</option>
-    <option value="cc" <%= q.rappro === 'cc' ? 'selected' : '' %>>Avance CC</option>
-  </select>
-  <input name="q" placeholder="Rechercher…" value="<%= q.q || '' %>">
-  <button>Filtrer</button>
+<% const actifs = ['entite','mois','type','categorie','rappro','q'].filter((k) => q[k]).length + (q.annee ? 0 : 0); %>
+<form class="filtres" method="get" action="/operations" onchange="if (event.target.tagName === 'SELECT') this.submit()">
+  <label class="filtre <%= q.entite ? 'actif' : '' %>"><span>Société</span>
+    <select name="entite">
+      <option value="">Toutes</option>
+      <% entites.forEach(e => { %><option value="<%= e.id %>" <%= String(q.entite) === String(e.id) ? 'selected' : '' %>><%= e.nom %></option><% }) %>
+      <option value="inconnue" <%= q.entite === 'inconnue' ? 'selected' : '' %>>À déterminer</option>
+    </select></label>
+  <label class="filtre <%= q.annee ? 'actif' : '' %>"><span>Année</span>
+    <select name="annee">
+      <option value="">Toutes</option>
+      <% const ans = [...new Set([new Date().getFullYear(), ...annees])].sort((a,b)=>b-a); %>
+      <% ans.forEach(a => { %><option <%= String(q.annee) === String(a) ? 'selected' : '' %>><%= a %></option><% }) %>
+    </select></label>
+  <label class="filtre <%= q.mois ? 'actif' : '' %>"><span>Mois</span>
+    <select name="mois">
+      <option value="">Tous</option>
+      <% ['Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'].forEach((m,i) => { %>
+        <option value="<%= i+1 %>" <%= String(q.mois) === String(i+1) ? 'selected' : '' %>><%= m %></option>
+      <% }) %>
+    </select></label>
+  <label class="filtre <%= q.type ? 'actif' : '' %>"><span>Type</span>
+    <select name="type">
+      <option value="">Recettes et dépenses</option>
+      <option value="recette" <%= q.type === 'recette' ? 'selected' : '' %>>Recettes</option>
+      <option value="depense" <%= q.type === 'depense' ? 'selected' : '' %>>Dépenses</option>
+    </select></label>
+  <label class="filtre <%= q.categorie ? 'actif' : '' %>"><span>Catégorie</span>
+    <select name="categorie">
+      <option value="">Toutes</option>
+      <% categories.forEach(c => { %><option value="<%= c.id %>" <%= String(q.categorie) === String(c.id) ? 'selected' : '' %>><%= c.nom %></option><% }) %>
+    </select></label>
+  <label class="filtre <%= q.rappro ? 'actif' : '' %>"><span>Rapprochement</span>
+    <select name="rappro">
+      <option value="">Tous</option>
+      <option value="oui" <%= q.rappro === 'oui' ? 'selected' : '' %>>Rapprochés</option>
+      <option value="non" <%= q.rappro === 'non' ? 'selected' : '' %>>Non rapprochés</option>
+      <option value="cc" <%= q.rappro === 'cc' ? 'selected' : '' %>>Avance CC</option>
+    </select></label>
+  <label class="filtre recherche <%= q.q ? 'actif' : '' %>"><span>Recherche</span>
+    <input name="q" type="search" placeholder="Libellé, tiers, n° de facture…" value="<%= q.q || '' %>"></label>
+  <div class="filtre-actions">
+    <button>Filtrer</button>
+    <% if (actifs) { %><a class="effacer" href="/operations">Effacer les filtres</a><% } %>
+  </div>
 </form>
 
 <div class="totals">

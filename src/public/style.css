@@ -281,3 +281,18 @@ select { -webkit-appearance: none; -moz-appearance: none; appearance: none; padd
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%238a7a68' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   background-repeat: no-repeat; background-position: right 12px center; background-size: 12px 8px; }
 select[multiple] { background-image: none; padding-right: 9px; }
+/* Filtres (Achats) */
+form.filtres { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 12px; background: #fffdfa; border: 1px solid #e8dccb;
+  border-radius: 12px; padding: 12px 14px; margin: 10px 0 16px; }
+form.filtres .filtre { display: flex; flex-direction: column; gap: 3px; margin: 0; flex: 0 1 auto; min-width: 130px; }
+form.filtres .filtre > span { font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: #8a7a68; }
+form.filtres .filtre select, form.filtres .filtre input { margin: 0; height: 36px; box-sizing: border-box; border-radius: 8px; border-color: #e2d4c1; background-color: #fff; }
+form.filtres .filtre select:hover, form.filtres .filtre input:hover { border-color: #c9b79f; }
+form.filtres .filtre.actif select, form.filtres .filtre.actif input { border-color: var(--accent); background-color: #fff5ee; color: #7a3416; font-weight: 600; }
+form.filtres .filtre.actif > span { color: var(--accent); }
+form.filtres .recherche { flex: 1 1 220px; min-width: 200px; }
+form.filtres .recherche input { padding-left: 32px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%238a7a68' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='M20 20l-3.5-3.5'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: 11px center; }
+form.filtres .filtre-actions { display: flex; align-items: center; gap: 12px; height: 36px; }
+form.filtres .filtre-actions button { height: 36px; margin: 0; border-radius: 8px; padding: 0 16px; }
+form.filtres .effacer { font-size: 13px; color: #8a7a68; white-space: nowrap; }
+@media (max-width: 900px) { form.filtres .filtre { flex: 1 1 calc(50% - 12px); min-width: 0; } form.filtres .recherche { flex-basis: 100%; } }

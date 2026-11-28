@@ -12,6 +12,7 @@
 <% if (user) { %>
 <nav class="top">
   <a class="brand" href="/">Compta</a>
+  <button type="button" class="menu-toggle" aria-label="Menu" onclick="this.parentElement.classList.toggle('ouvert')">☰</button>
   <a href="/factures-vente">Factures de ventes</a>
   <a href="/operations">Achats</a>
   <a href="/rapprochement">Relevés</a>

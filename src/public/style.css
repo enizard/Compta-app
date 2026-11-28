@@ -41,7 +41,7 @@ th { background: #fafbfc; font-size: 12px; color: #6b7385; font-weight: 600; }
 .center { text-align: center; }
 .flash { padding: 10px 14px; border-radius: 6px; margin-bottom: 16px; background: #e7f6ec; color: #137a3a; }
 .flash.err { background: #fbe9e9; color: #b42318; }
-@media (max-width: 760px) { .cols { grid-template-columns: 1fr; } nav.top { flex-wrap: wrap; } table { font-size: 12px; } }
+@media (max-width: 760px) { .cols { grid-template-columns: 1fr; } }
 
 .split { display: grid; grid-template-columns: minmax(280px, 1fr) 1.4fr; gap: 16px; align-items: start; }
 .apercu { position: sticky; top: 16px; padding: 8px; }
@@ -199,10 +199,7 @@ nav.top .sep { display: block; width: auto; height: 1px; margin: 10px 6px; backg
 nav.top .spacer { flex: 1; }
 nav.top form.inline { display: block; }
 nav.top button.link { width: 100%; background: none; border: 0; font: inherit; cursor: pointer; }
-@media (max-width: 760px) {
-  body:has(> nav.top) { padding-left: 0; }
-  nav.top { position: static; width: auto; flex-direction: row; flex-wrap: wrap; }
-}
+
 /* Relevés : navigation par société puis compte / carte */
 .nav-comptes { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; margin: 8px 0 18px; }
 .nav-soc { background: #fffdfa; border: 1px solid #e8dccb; border-radius: 10px; padding: 10px 12px; }
@@ -240,3 +237,42 @@ td.statut-rapproche { color: #1e6b37; white-space: nowrap; font-size: 12px; }
 td.statut-non_necessaire { color: #8a7a68; font-size: 12px; }
 td.statut-a_rapprocher { color: #a3261a; font-weight: 600; white-space: nowrap; font-size: 12px; }
 td.origine { white-space: nowrap; color: #6b5a47; cursor: help; }
+
+/* ---------- Responsive : du téléphone au grand écran ---------- */
+.table-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; margin-bottom: 12px; }
+.table-wrap > table { margin-bottom: 0; }
+nav.top .menu-toggle { display: none; }
+main { box-sizing: border-box; }
+img, iframe, video { max-width: 100%; }
+@media (min-width: 1600px) { main { max-width: 1480px; } }
+@media (max-width: 900px) {
+  body:has(> nav.top) { padding-left: 0; }
+  nav.top { position: sticky; top: 0; z-index: 50; width: auto; height: auto; bottom: auto; flex-direction: row; flex-wrap: wrap;
+    align-items: center; padding: 8px 12px; gap: 2px; box-shadow: 0 2px 8px rgba(74, 52, 40, .18); }
+  nav.top .brand { margin: 0; flex: 1; }
+  nav.top .menu-toggle { display: block; background: none; border: 0; color: #fff; font-size: 24px; padding: 2px 8px; cursor: pointer; }
+  nav.top:not(.ouvert) > a:not(.brand), nav.top:not(.ouvert) > form.inline, nav.top > .sep, nav.top > .spacer { display: none; }
+  nav.top.ouvert > a:not(.brand), nav.top.ouvert > form { display: block; flex: 1 1 100%; }
+  nav.top.ouvert > .sep { display: block; flex: 1 1 100%; }
+  main { padding: 12px; }
+  .barre-outils { flex-wrap: wrap; row-gap: 6px; }
+  .barre-outils .spacer { flex-basis: 100%; height: 0; }
+  h1 { font-size: 20px; }
+  .head { align-items: flex-start; }
+  .grid { grid-template-columns: 1fr; }
+  .nav-comptes { grid-template-columns: 1fr; }
+  .fv-apercu { padding: 4mm 0; }
+  /* Tableaux en fiches : une ligne = une fiche, chaque cellule précédée de son intitulé. */
+  table.resp, table.resp tbody, table.resp tr, table.resp td { display: block; width: auto; }
+  table.resp { border: 0; background: none; table-layout: auto; }
+  table.resp thead { display: none; }
+  table.resp tr { background: #fffdfa; border: 1px solid #e8dccb; border-radius: 10px; margin-bottom: 10px; padding: 6px 10px; }
+  table.resp td { display: flex; justify-content: space-between; align-items: center; gap: 12px; border: 0; padding: 4px 0;
+    text-align: right; white-space: normal !important; }
+  table.resp td::before { content: attr(data-label); font-size: 12px; color: #8a7a68; text-align: left; flex: 0 0 auto; max-width: 45%; }
+  table.resp td:not([data-label])::before, table.resp td[data-label=""]::before { content: none; }
+  table.resp td[colspan] { display: block; text-align: left; }
+  table.resp td.fn small { white-space: normal; }
+  table.fourn .segments.modes { flex-wrap: wrap; }
+  table.fourn .segments.modes button { flex: 1 1 30%; }
+}

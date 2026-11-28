@@ -1,3 +1,18 @@
 </main>
+<script>
+  // Mise en page adaptable : tableaux défilants sur grand écran, en fiches sur téléphone.
+  document.querySelectorAll('main table').forEach((t) => {
+    if (t.closest('.fv, .couv-scroll, .table-wrap') || t.classList.contains('echeances')) return;
+    const w = document.createElement('div'); w.className = 'table-wrap';
+    t.parentNode.insertBefore(w, t); w.appendChild(t);
+    const ths = [...t.querySelectorAll('thead th')].map((th) => th.textContent.trim());
+    if (ths.length < 4 || t.classList.contains('resultat')) return;
+    t.classList.add('resp');
+    t.querySelectorAll('tbody tr').forEach((tr) => {
+      let i = 0;
+      [...tr.children].forEach((td) => { if (ths[i]) td.setAttribute('data-label', ths[i]); i += Number(td.getAttribute('colspan') || 1); });
+    });
+  });
+</script>
 </body>
 </html>

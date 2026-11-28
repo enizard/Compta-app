@@ -463,6 +463,7 @@ async function creerOperationsAuto(lotId) {
         r.numero_facture || null, ['recu', 'facturette', 'ticket'].includes(r.type_document) ? r.date : null,
         vente ? 'recette' : 'depense', vente ? 'Non réglé' : ['recu', 'facturette', 'ticket'].includes(r.type_document) ? 'Réglé' : null]);
     if (!vente) await fournisseurs.lierOperation(ins[0].id, r.fournisseur);
+    if (!vente && r.type_document === 'ticket') await pool.query("UPDATE operations SET livraison='Livré en totalité' WHERE id=$1", [ins[0].id]);
     await pool.query(`UPDATE operations SET doc_a_societe=$1, doc_a_paiement=$2, type_document=$4, invites=$5, objet=$6, doc_a_invites=$7
       WHERE id=$3`, [!!r.societe, !!(r.paiement || r.carte), ins[0].id, r.type_document || null, r.invites || null, r.objet || null, !!r.invites]);
     await pool.query("UPDATE depots SET statut='enregistre', operation_id=$2 WHERE id=$1", [d.id, ins[0].id]);
@@ -622,6 +623,7 @@ app.get('/depot/:id', requireAuth, async (req, res) => {
     // Ticket de caisse, facturette ou reçu : payé sur place, à la date du document.
     reglement: vente ? 'Non réglé' : ['recu', 'facturette', 'ticket'].includes(r.type_document) ? 'Réglé' : undefined,
     date_paiement: !vente && ['recu', 'facturette', 'ticket'].includes(r.type_document) ? r.date : undefined,
+    livraison: !vente && r.type_document === 'ticket' ? 'Livré en totalité' : undefined,
     entite_id: ent ? ent.id : null,
     categorie_id: cat ? cat.id : null,
     libelle: r.libelle || (r.fournisseur ? `${vente ? 'Facture' : 'Achat'} ${r.fournisseur}` : ''),

@@ -202,6 +202,10 @@ async function init() {
     ALTER TABLE operations ADD COLUMN IF NOT EXISTS justif_orig BYTEA;
     ALTER TABLE operations ADD COLUMN IF NOT EXISTS doc_a_societe BOOLEAN;
     ALTER TABLE operations ADD COLUMN IF NOT EXISTS doc_a_paiement BOOLEAN;
+    ALTER TABLE operations ADD COLUMN IF NOT EXISTS invites TEXT;
+    ALTER TABLE operations ADD COLUMN IF NOT EXISTS objet TEXT;
+    ALTER TABLE operations ADD COLUMN IF NOT EXISTS doc_a_invites BOOLEAN;
+    ALTER TABLE operations ADD COLUMN IF NOT EXISTS type_document TEXT;
     ALTER TABLE fournisseurs ADD COLUMN IF NOT EXISTS encaissement_auto BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE operations ADD COLUMN IF NOT EXISTS fournisseur_id INTEGER REFERENCES fournisseurs(id) ON DELETE SET NULL;
     CREATE TABLE IF NOT EXISTS reglements (
@@ -281,6 +285,8 @@ async function init() {
   const cats = ['Ventes / honoraires', 'Loyers perçus', 'Achats', 'Sous-traitance', 'Loyers & charges',
     'Honoraires (comptable, avocat…)', 'Assurances', 'Banque & frais', 'Télécom & logiciels',
     'Déplacements', 'Impôts & taxes', 'Salaires & charges sociales', 'Travaux & entretien', 'Divers'];
+  // Repas et réceptions (clients, prospects) : catégorie à part, soumise aux règles de justification.
+  await pool.query("INSERT INTO categories (nom) SELECT 'Repas & réceptions' WHERE NOT EXISTS (SELECT 1 FROM categories WHERE nom='Repas & réceptions')");
   const { rows } = await pool.query('SELECT COUNT(*)::int AS n FROM categories');
   if (rows[0].n === 0) {
     for (const nom of cats) {

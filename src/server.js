@@ -11,6 +11,7 @@ const REGLEMENTS = ['Réglé', 'Partiellement réglé', 'Non réglé'];
 const { analyser, classer, extraireLignes, decouperPdf, extrairePages, regrouperPages, PAIEMENTS } = require('./analyse');
 const releves = require('./releves');
 const { tamponner } = require('./tampon');
+const { conformite, estRepas, SQL_A_COMPLETER } = require('./conformite');
 const fournisseurs = require('./fournisseurs');
 const boite = require('./boite');
 
@@ -123,13 +124,14 @@ function buildFilters(q) {
   if (q.rappro === 'oui') where.push(rappro);
   else if (q.rappro === 'non') where.push(`NOT ${rappro} AND COALESCE(o.paiement, '') NOT LIKE 'Avance CC%'`);
   else if (q.rappro === 'cc') where.push(`NOT ${rappro} AND o.paiement LIKE 'Avance CC%'`);
+  if (q.conformite === 'a_completer') where.push(SQL_A_COMPLETER);
   if (q.q) { params.push(`%${q.q}%`); where.push(`(o.libelle ILIKE $${params.length} OR o.tiers ILIKE $${params.length} OR o.numero_facture ILIKE $${params.length})`); }
   return { sql: where.length ? 'WHERE ' + where.join(' AND ') : '', params };
 }
 
 const OPS_SELECT = `
   SELECT o.id, o.date_op, o.type, o.libelle, o.tiers, o.montant_ttc, o.tva, o.notes,
-         o.justif_nom, o.justif_type, o.recu_type, o.entite_id, o.categorie_id, o.paiement, o.carte, o.livraison, o.reglement, o.montant_debite, o.numero_facture, to_char(o.date_paiement, 'YYYY-MM-DD') AS date_paiement, o.recu_nom,
+         o.justif_nom, o.justif_type, o.recu_type, o.invites, o.objet, o.type_document, o.entite_id, o.categorie_id, o.paiement, o.carte, o.livraison, o.reglement, o.montant_debite, o.numero_facture, to_char(o.date_paiement, 'YYYY-MM-DD') AS date_paiement, o.recu_nom,
          e.nom AS entite, c.nom AS categorie, u.nom AS auteur,
          EXISTS (SELECT 1 FROM lignes x WHERE x.operation_id = o.id) AS rapprochee,
          -- Origine de l'opération (affichée dans la liste avec son explication).
@@ -461,7 +463,8 @@ async function creerOperationsAuto(lotId) {
         r.numero_facture || null, ['recu', 'facturette', 'ticket'].includes(r.type_document) ? r.date : null,
         vente ? 'recette' : 'depense', vente ? 'Non réglé' : ['recu', 'facturette', 'ticket'].includes(r.type_document) ? 'Réglé' : null]);
     if (!vente) await fournisseurs.lierOperation(ins[0].id, r.fournisseur);
-    await pool.query('UPDATE operations SET doc_a_societe=$1, doc_a_paiement=$2 WHERE id=$3', [!!r.societe, !!(r.paiement || r.carte), ins[0].id]);
+    await pool.query(`UPDATE operations SET doc_a_societe=$1, doc_a_paiement=$2, type_document=$4, invites=$5, objet=$6, doc_a_invites=$7
+      WHERE id=$3`, [!!r.societe, !!(r.paiement || r.carte), ins[0].id, r.type_document || null, r.invites || null, r.objet || null, !!r.invites]);
     await pool.query("UPDATE depots SET statut='enregistre', operation_id=$2 WHERE id=$1", [d.id, ins[0].id]);
     crees++;
   }
@@ -628,7 +631,12 @@ app.get('/depot/:id', requireAuth, async (req, res) => {
     paiement: (await releves.paiementDepuisDocument(r)) || '',
     carte: r.carte || '',
     notes: r.mentions_manuscrites ? `Manuscrit : ${r.mentions_manuscrites}` : '',
+    invites: r.invites || '',
+    objet: r.objet || '',
+    type_document: r.type_document || null,
   };
+  op.categorie = cat ? cat.nom : null;
+  op.alertes = conformite(op);
   let position = null;
   if (d.lot_id) {
     const { rows: tous } = await pool.query(
@@ -719,6 +727,7 @@ app.get('/operations', requireAuth, async (req, res) => {
   if (req.query.annee === '') q.annee = '';
   const { sql, params } = buildFilters(q);
   const { rows } = await pool.query(`${OPS_SELECT} ${sql} ORDER BY o.date_op DESC, o.id DESC`, params);
+  rows.forEach((o) => { o.alertes = conformite(o); });
   const tot = rows.reduce((a, r) => {
     const m = Number(r.montant_ttc);
     if (r.type === 'recette') a.recettes += m; else a.depenses += m;
@@ -807,8 +816,20 @@ function validOp(v) {
   return (v[0] || v[0] === null) && v[1] && v[4] && !Number.isNaN(v[6]) && !Number.isNaN(v[7]);
 }
 
+// Repas / réception (dépense) : invités et objet obligatoires.
+async function repasIncomplet(v, b) {
+  if (v[2] !== 'depense' || !v[3]) return false;
+  const { rows } = await pool.query('SELECT nom FROM categories WHERE id=$1', [v[3]]);
+  return estRepas(rows[0] && rows[0].nom) && (!(b.invites || '').trim() || !(b.objet || '').trim());
+}
+const MSG_REPAS = 'Repas / réception : les invités (noms, fonctions, sociétés) et l\'objet du rendez-vous sont obligatoires.';
+
 app.post('/operations', requireAuth, upload.single('justificatif'), async (req, res) => {
   const v = opValues(req.body);
+  if (validOp(v) && await repasIncomplet(v, req.body)) {
+    flash(req, MSG_REPAS, 'err');
+    return res.redirect(req.body.depot_id ? `/depot/${Number(req.body.depot_id)}` : '/operations/new');
+  }
   if (!validOp(v)) {
     flash(req, 'Champs obligatoires manquants ou montant invalide.', 'err');
     return res.redirect(req.body.depot_id ? `/depot/${Number(req.body.depot_id)}` : '/operations/new');
@@ -816,13 +837,15 @@ app.post('/operations', requireAuth, upload.single('justificatif'), async (req, 
   let f = req.file ? { nom: req.file.originalname, type: req.file.mimetype, data: req.file.buffer } : null;
   const depotId = Number(req.body.depot_id) || null;
   // Ce que porte le document lui-même (lu au dépôt) : société et moyen de paiement, imprimés ou manuscrits.
-  let docSociete = null, docPaiement = null;
+  let docSociete = null, docPaiement = null, docInvites = null, typeDoc = null;
+  const invites = (req.body.invites || '').trim() || null, objet = (req.body.objet || '').trim() || null;
   if (depotId) {
     const { rows } = await pool.query('SELECT nom, mimetype, data, resultat FROM depots WHERE id=$1', [depotId]);
     if (rows[0]) {
       if (!f) f = { nom: rows[0].nom, type: rows[0].mimetype, data: rows[0].data };
       const r = rows[0].resultat || {};
       docSociete = !!r.societe; docPaiement = !!(r.paiement || r.carte);
+      docInvites = !!r.invites; typeDoc = r.type_document || null;
     }
   }
   // Justificatif d'un débit déjà enregistré d'office depuis le relevé (session annuelle, rien à faire) : on complète
@@ -837,6 +860,7 @@ app.post('/operations', requireAuth, upload.single('justificatif'), async (req, 
       WHERE id=$15`,
       [v[0], v[1], v[2], v[3], v[4], v[5], v[7], v[8] || 'Justificatif déposé et rattaché à l\'opération du relevé', v[10], v[11], v[14],
         f.nom, f.type, f.data, provisoire, docSociete, docPaiement]);
+    await pool.query('UPDATE operations SET invites=$1, objet=$2, doc_a_invites=$3, type_document=$4 WHERE id=$5', [invites, objet, docInvites, typeDoc, provisoire]);
     await tamponner(provisoire, libPaiement);
     if (v[2] === 'depense') await fournisseurs.lierOperation(provisoire, v[5]);
     flash(req, 'Justificatif rattaché à l\'opération déjà présente sur le relevé.');
@@ -852,7 +876,8 @@ app.post('/operations', requireAuth, upload.single('justificatif'), async (req, 
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) RETURNING id`,
     [...v, f ? f.nom : null, f ? f.type : null, f ? f.data : null, req.session.user.id]);
   const opId = ins[0].id;
-  await pool.query('UPDATE operations SET doc_a_societe=$1, doc_a_paiement=$2 WHERE id=$3', [docSociete, docPaiement, opId]);
+  await pool.query(`UPDATE operations SET doc_a_societe=$1, doc_a_paiement=$2, invites=$4, objet=$5, doc_a_invites=$6,
+      type_document=$7 WHERE id=$3`, [docSociete, docPaiement, opId, invites, objet, docInvites, typeDoc]);
   await tamponner(opId, libPaiement);
   if (v[2] === 'depense') await fournisseurs.lierOperation(opId, v[5]);
   await apprendreCarte(v[10], v[9]);
@@ -885,12 +910,16 @@ app.get('/operations/:id/edit', requireAuth, async (req, res) => {
   const { rows: regs } = await pool.query(
     "SELECT to_char(date_reg, 'YYYY-MM-DD') AS date_reg, montant, paiement FROM reglements WHERE operation_id=$1 ORDER BY date_reg NULLS LAST, id", [op.id]);
   op.reglements = regs;
+  op.alertes = conformite(op);
   res.render('operation_form', { op, ...(await refs()) });
 });
 
 app.post('/operations/:id', requireAuth, upload.single('justificatif'), async (req, res) => {
   const v = opValues(req.body);
   if (!validOp(v)) { flash(req, 'Champs obligatoires manquants ou montant invalide.', 'err'); return res.redirect(`/operations/${req.params.id}/edit`); }
+  if (await repasIncomplet(v, req.body)) { flash(req, MSG_REPAS, 'err'); return res.redirect(`/operations/${req.params.id}/edit`); }
+  await pool.query('UPDATE operations SET invites=$1, objet=$2 WHERE id=$3',
+    [(req.body.invites || '').trim() || null, (req.body.objet || '').trim() || null, req.params.id]);
   await pool.query(
     `UPDATE operations SET entite_id=$1, date_op=$2, type=$3, categorie_id=$4, libelle=$5, tiers=$6,
        montant_ttc=$7, tva=$8, notes=$9, paiement=$10, carte=$11, livraison=$12, reglement=$13, montant_debite=$14, numero_facture=$15, date_paiement=$16, updated_at=NOW() WHERE id=$17`, [...v, req.params.id]);

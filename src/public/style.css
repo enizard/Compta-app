@@ -296,3 +296,5 @@ form.filtres .filtre-actions { display: flex; align-items: center; gap: 12px; he
 form.filtres .filtre-actions button { height: 36px; margin: 0; border-radius: 8px; padding: 0 16px; }
 form.filtres .effacer { font-size: 13px; color: #8a7a68; white-space: nowrap; }
 @media (max-width: 900px) { form.filtres .filtre { flex: 1 1 calc(50% - 12px); min-width: 0; } form.filtres .recherche { flex-basis: 100%; } }
+.alertes ul { margin: 6px 0 0 18px; padding: 0; }
+.alertes li { margin: 2px 0; }

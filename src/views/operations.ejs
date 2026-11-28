@@ -36,7 +36,7 @@
   </div>
 </div>
 
-<% const actifs = ['entite','mois','type','categorie','rappro','q'].filter((k) => q[k]).length + (q.annee ? 0 : 0); %>
+<% const actifs = ['entite','mois','type','categorie','rappro','conformite','q'].filter((k) => q[k]).length + (q.annee ? 0 : 0); %>
 <form class="filtres" method="get" action="/operations" onchange="if (event.target.tagName === 'SELECT') this.submit()">
   <label class="filtre <%= q.entite ? 'actif' : '' %>"><span>Société</span>
     <select name="entite">
@@ -75,6 +75,11 @@
       <option value="non" <%= q.rappro === 'non' ? 'selected' : '' %>>Non rapprochés</option>
       <option value="cc" <%= q.rappro === 'cc' ? 'selected' : '' %>>Avance CC</option>
     </select></label>
+  <label class="filtre <%= q.conformite ? 'actif' : '' %>"><span>Justificatif</span>
+    <select name="conformite">
+      <option value="">Tous</option>
+      <option value="a_completer" <%= q.conformite === 'a_completer' ? 'selected' : '' %>>À compléter</option>
+    </select></label>
   <label class="filtre recherche <%= q.q ? 'actif' : '' %>"><span>Recherche</span>
     <input name="q" type="search" placeholder="Libellé, tiers, n° de facture…" value="<%= q.q || '' %>"></label>
   <div class="filtre-actions">
@@ -107,7 +112,7 @@
       <td class="<%= o.rapprochee ? 'pos' : avanceCC ? 'muted' : 'neg' %>" style="white-space:nowrap" title="<%= o.rapprochee ? 'Trouvée sur un relevé bancaire' : avanceCC ? 'Payée par l\'associé (avance en compte courant) : pas de ligne bancaire à rapprocher' : 'Pas encore trouvée sur un relevé bancaire' %>"><%= o.rapprochee ? '✓ Rapproché' : avanceCC ? 'Avance CC' : 'Non rapproché' %></td>
       <td class="r <%= o.type === 'recette' ? 'pos' : 'neg' %>"><%= o.type === 'recette' ? '+' : '−' %> <%= fmt(o.montant_ttc) %></td>
       <td class="r"><%= Number(o.tva) ? fmt(o.tva) : '' %></td>
-      <td><% if (o.rapprochee) { %><span title="Rapprochée avec le relevé">🏦</span><% } %><% if (o.justif_nom) { %><a href="/operations/<%= o.id %>/justificatif" target="_blank">📎</a><% } else if (!o.rapprochee) { %><span class="muted">—</span><% } %></td>
+      <td><% if (o.alertes && o.alertes.length) { %><span class="badge warn" title="<%= o.alertes.join('\n') %>">⚠ à compléter</span> <% } %><% if (o.rapprochee) { %><span title="Rapprochée avec le relevé">🏦</span><% } %><% if (o.justif_nom) { %><a href="/operations/<%= o.id %>/justificatif" target="_blank">📎</a><% } else if (!o.rapprochee) { %><span class="muted">—</span><% } %></td>
       <% const OR = {
            email: ['Boîte factures', 'Reçue par e-mail sur factures@simpleandnew.com, lue et enregistrée automatiquement.'],
            groupe: ['Dépôt groupé', 'Déposée avec d\'autres fichiers : lue et enregistrée automatiquement, sans fenêtre de validation.'],

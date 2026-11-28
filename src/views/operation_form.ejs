@@ -69,6 +69,9 @@
   <% } else if (depot && depot.resultat) { %>
     <div class="flash">Informations extraites automatiquement — vérifiez avant d'enregistrer<% if (depot.resultat.confiance && depot.resultat.confiance !== 'haute') { %> (confiance <%= depot.resultat.confiance %>)<% } %>.</div>
   <% } %>
+  <% if (op.alertes && op.alertes.length) { %>
+  <div class="flash err alertes"><strong>À compléter pour être en règle :</strong><ul><% op.alertes.forEach(m => { %><li><%= m %></li><% }) %></ul></div>
+  <% } %>
   <form method="post" action="<%= op.id ? '/operations/' + op.id : '/operations' %>" enctype="multipart/form-data" class="grid">
     <% if (depot) { %><input type="hidden" name="depot_id" value="<%= depot.id %>"><% } %>
     <% const ligne = typeof locals.ligne !== 'undefined' ? locals.ligne : null; %>
@@ -116,6 +119,13 @@
       <% } %>
     </label>
     <% } %>
+    </div></fieldset>
+    <% const repasIds = categories.filter((c) => /repas|r[ée]ception/i.test(c.nom)).map((c) => String(c.id)); %>
+    <fieldset class="wide bloc" id="blocRepas" <%= repasIds.includes(String(op.categorie_id)) ? '' : 'hidden' %>><legend>Repas / réception</legend><div class="grid">
+      <p class="wide muted" style="margin:0"><small>Obligatoire pour déduire la dépense et récupérer la TVA : qui était invité et pourquoi. Ajouté automatiquement sur le justificatif.</small></p>
+      <label class="wide">Invités * <small class="muted">noms, fonctions et sociétés (et participants de votre côté)</small>
+        <textarea name="invites" rows="2" placeholder="Mme Claire Rousseau – Responsable achats – Techno Solutions SARL ; Emmanuel Nizard"><%= op.invites || '' %></textarea></label>
+      <label class="wide">Objet du rendez-vous *<input name="objet" value="<%= op.objet || '' %>" placeholder="Négociation contrat de partenariat"></label>
     </div></fieldset>
     <fieldset class="wide bloc"><legend>Règlement</legend><div class="grid">
     <div class="wide">
@@ -227,6 +237,20 @@
     window.ajoutReg = () => { const tr = corps.rows[0].cloneNode(true); tr.querySelectorAll('input').forEach((i) => i.value = ''); tr.querySelector('select').value = ''; corps.appendChild(tr); majMoyens(); };
     window.supprReg = (b) => { if (corps.rows.length > 1) b.closest('tr').remove(); else b.closest('tr').querySelectorAll('input').forEach((i) => i.value = ''); reste(); };
     corps.addEventListener('input', reste); f.montant_ttc.addEventListener('input', reste); reste();
+  })();
+</script>
+<script>
+  // Repas / réception : bloc Invités / Objet affiché et obligatoire.
+  (function () {
+    const ids = <%- JSON.stringify(categories.filter((c) => /repas|r[ée]ception/i.test(c.nom)).map((c) => String(c.id))) %>;
+    const f = document.querySelector('form[enctype="multipart/form-data"]');
+    if (!f || !f.categorie_id) return;
+    const maj = () => {
+      const repas = ids.includes(f.categorie_id.value) && (!f.type || f.type.value !== 'recette');
+      document.getElementById('blocRepas').hidden = !repas;
+      f.invites.required = repas; f.objet.required = repas;
+    };
+    f.categorie_id.addEventListener('change', maj); if (f.type) f.type.addEventListener('change', maj); maj();
   })();
 </script>
 <%- include('partials/footer') %>

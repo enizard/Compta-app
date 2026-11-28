@@ -8,7 +8,7 @@ const crypto = require('crypto');
 const { pool, init } = require('./db');
 const LIVRAISONS = ['Non livré', 'Partiellement livré', 'Livré en totalité'];
 const REGLEMENTS = ['Réglé', 'Partiellement réglé', 'Non réglé'];
-const { analyser, classer, extraireLignes, decouperPdf, PAIEMENTS } = require('./analyse');
+const { analyser, classer, extraireLignes, decouperPdf, extrairePages, regrouperPages, PAIEMENTS } = require('./analyse');
 const releves = require('./releves');
 const fournisseurs = require('./fournisseurs');
 const boite = require('./boite');
@@ -259,11 +259,26 @@ async function traiterLot(lotId, fichier, userId) {
 
     const base = fichier.originalname.replace(/\.[^.]+$/, '');
     const ext = fichier.mimetype === 'application/pdf' ? '.pdf' : (fichier.originalname.match(/\.[^.]+$/) || ['.jpg'])[0];
+    // Pages d'une même pièce (facture sur plusieurs pages, page de détail…) : regroupées et lues ensemble, et le
+    // justificatif garde toutes ses pages.
+    if (pages.length > 1 && process.env.ANTHROPIC_API_KEY) {
+      let groupes = pages.map((p) => [p.page]);
+      try { groupes = await regrouperPages(fichier.buffer, pages.length); } catch (e) { console.error(`Lot ${lotId} regroupement :`, e.message); }
+      if (groupes.length < pages.length) {
+        const nouv = [];
+        for (const g of groupes) {
+          nouv.push(g.length === 1 ? pages[g[0] - 1]
+            : { buf: await extrairePages(fichier.buffer, g.map((n) => n - 1)), type: 'application/pdf', page: g[0], dernier: g[g.length - 1] });
+        }
+        pages = nouv;
+        await pool.query('UPDATE lots SET total_pages=$1 WHERE id=$2', [pages.length, lotId]);
+      }
+    }
     let suivant = 0;
     async function travailleur() {
       while (suivant < pages.length) {
         const p = pages[suivant++];
-        const nom = pages.length > 1 ? `${base} - page ${p.page}${ext}` : fichier.originalname;
+        const nom = pages.length > 1 ? `${base} - page${p.dernier ? `s ${p.page}-${p.dernier}` : ` ${p.page}`}${ext}` : fichier.originalname;
         try {
           const docs = process.env.ANTHROPIC_API_KEY ? await analyser(p.buf, p.type, cats) : [{}];
           for (let k = 0; k < docs.length; k++) {

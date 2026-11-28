@@ -210,6 +210,31 @@ async function decouperPdf(buffer) {
   return pages;
 }
 
+// PDF des pages données (indices à partir de 0), dans l'ordre.
+async function extrairePages(buffer, indices) {
+  const src = await PDFDocument.load(buffer, { ignoreEncryption: true });
+  const doc = await PDFDocument.create();
+  const copies = await doc.copyPages(src, indices);
+  copies.forEach((p) => doc.addPage(p));
+  return Buffer.from(await doc.save());
+}
+
+// PDF de plusieurs pages : quelles pages forment un même document (facture sur plusieurs pages, page de détail,
+// conditions…) ? Renvoie des groupes de numéros de page (à partir de 1) couvrant toutes les pages, dans l'ordre.
+async function regrouperPages(buffer, nbPages) {
+  const unParPage = Array.from({ length: nbPages }, (_, i) => [i + 1]);
+  if (nbPages < 2 || nbPages > 50 || buffer.length > 25 * 1024 * 1024) return unParPage;
+  const out = await appel(await toContentBlock(buffer, 'application/pdf'), `Ce PDF de ${nbPages} pages contient une ou plusieurs pièces
+(factures, tickets, reçus, avoirs…). Regroupe les pages qui appartiennent à la MÊME pièce : suite d'une facture, page de détail
+ou d'annexe de la page précédente, conditions générales, récapitulatif, verso… Une page qui contient plusieurs tickets
+distincts reste un groupe à elle seule. Réponds UNIQUEMENT en JSON : { "groupes": [[1,2],[3],[4,5,6]] } — numéros de page à
+partir de 1, chaque page exactement une fois, dans l'ordre.`, 1024);
+  const g = Array.isArray(out.groupes) ? out.groupes.map((x) => (Array.isArray(x) ? x.map(Number) : [])) : [];
+  const vues = g.flat();
+  const ok = vues.length === nbPages && vues.every((p, i) => p === i + 1) && g.every((x) => x.length);
+  return ok ? g : unParPage;
+}
+
 // Nom de fournisseur normalisé pour une liste de libellés bancaires (rattrapage).
 async function normaliserFournisseurs(libelles) {
   const out = await appel(null, `Pour chaque libellé bancaire ci-dessous, donne le nom commercial court et normalisé du fournisseur / tiers
@@ -245,4 +270,4 @@ ${fournisseurs.map((f, i) => `${i}. ${f.nom} — ${f.mois} mois${f.solde !== nul
   }));
 }
 
-module.exports = { normaliserFournisseurs, classerFournisseurs, analyser, classer, extraireLignes, decouperPdf, PAIEMENTS, SOCIETES };
+module.exports = { extrairePages, regrouperPages, normaliserFournisseurs, classerFournisseurs, analyser, classer, extraireLignes, decouperPdf, PAIEMENTS, SOCIETES };

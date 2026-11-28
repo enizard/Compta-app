@@ -305,3 +305,5 @@ form.filtres .effacer { font-size: 13px; color: #8a7a68; white-space: nowrap; }
   .segments-pay { flex-direction: column; width: 100%; }
   .segments-pay .seg span { border-right: 0; }
 }
+.a-determiner { display: inline-block; background: #fde8e7; color: #b42318; border: 1px solid #f4b4ae; border-radius: 6px; padding: 1px 7px; font-weight: 600; font-size: .9em; white-space: nowrap; }
+select.a-determiner-champ { border: 2px solid #b42318; background-color: #fde8e7; color: #b42318; font-weight: 600; }

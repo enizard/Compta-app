@@ -263,4 +263,12 @@
     f.categorie_id.addEventListener('change', maj); if (f.type) f.type.addEventListener('change', maj); maj();
   })();
 </script>
+<script>
+  // Société inconnue : champ en rouge pour qu'on pense à la renseigner.
+  (function () {
+    const sel = document.querySelector('select[name="entite_id"]'); if (!sel) return;
+    const maj = () => sel.classList.toggle('a-determiner-champ', !sel.value || sel.value === 'inconnue');
+    sel.addEventListener('change', maj); maj();
+  })();
+</script>
 <%- include('partials/footer') %>

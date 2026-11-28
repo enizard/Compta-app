@@ -36,7 +36,7 @@
   </div>
 </div>
 
-<form class="filters" method="get" action="/operations">
+<form class="filters" method="get" action="/operations" onchange="if (event.target.tagName === 'SELECT') this.submit()">
   <select name="entite">
     <option value="">Toutes les sociétés</option>
     <% entites.forEach(e => { %><option value="<%= e.id %>" <%= String(q.entite) === String(e.id) ? 'selected' : '' %>><%= e.nom %></option><% }) %>

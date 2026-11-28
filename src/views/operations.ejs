@@ -74,7 +74,7 @@
 </div>
 
 <table>
-  <thead><tr><th>Date</th><th>Société</th><th>Libellé</th><th>Tiers</th><th>Catégorie</th><th>Paiement</th><th>Règlement</th><th class="r">Montant TTC</th><th class="r">TVA</th><th>Justif.</th><th>Origine</th></tr></thead>
+  <thead><tr><th>Date</th><th>Société</th><th>Libellé</th><th>Tiers</th><th>Catégorie</th><th>Paiement</th><th>Règlement</th><th>Rapprochement</th><th class="r">Montant TTC</th><th class="r">TVA</th><th>Justif.</th><th>Origine</th></tr></thead>
   <tbody>
   <% ops.forEach(o => { %>
     <tr class="cliquable" data-href="/operations/<%= o.id %>/edit">
@@ -86,6 +86,8 @@
       <% const reg = o.reglement || (o.rapprochee || o.date_paiement || o.paiement ? 'Réglé' : 'Non réglé'); %>
       <td><%= libPaiement(o.paiement, o.entite) %><% if (!o.paiement && o.type === 'depense') { %><span class="muted">À déterminer</span><% } %></td>
       <td class="<%= reg === 'Réglé' ? 'pos' : reg === 'Non réglé' ? 'neg' : 'warn' %>"><%= reg === 'Réglé' ? '✓ Réglé' : reg === 'Non réglé' ? 'Non réglé' : reg %></td>
+      <% const avanceCC = /^Avance CC/.test(o.paiement || ''); %>
+      <td class="<%= o.rapprochee ? 'pos' : avanceCC ? 'muted' : 'neg' %>" style="white-space:nowrap" title="<%= o.rapprochee ? 'Trouvée sur un relevé bancaire' : avanceCC ? 'Payée par l\'associé (avance en compte courant) : pas de ligne bancaire à rapprocher' : 'Pas encore trouvée sur un relevé bancaire' %>"><%= o.rapprochee ? '✓ Rapproché' : avanceCC ? 'Avance CC' : 'Non rapproché' %></td>
       <td class="r <%= o.type === 'recette' ? 'pos' : 'neg' %>"><%= o.type === 'recette' ? '+' : '−' %> <%= fmt(o.montant_ttc) %></td>
       <td class="r"><%= Number(o.tva) ? fmt(o.tva) : '' %></td>
       <td><% if (o.rapprochee) { %><span title="Rapprochée avec le relevé">🏦</span><% } %><% if (o.justif_nom) { %><a href="/operations/<%= o.id %>/justificatif" target="_blank">📎</a><% } else if (!o.rapprochee) { %><span class="muted">—</span><% } %></td>
@@ -103,7 +105,7 @@
       <td class="origine" title="<%= OR[1] %>"><small><%= OR[0] %></small></td>
     </tr>
   <% }) %>
-  <% if (!ops.length) { %><tr><td colspan="11" class="muted center">Aucune opération.</td></tr><% } %>
+  <% if (!ops.length) { %><tr><td colspan="12" class="muted center">Aucune opération.</td></tr><% } %>
   </tbody>
 </table>
 <script>

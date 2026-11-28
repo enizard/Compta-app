@@ -59,6 +59,7 @@
       <td>
         <% if (d.statut === 'a_valider') { %><a href="/depot/<%= d.id %>">À valider</a><% if (d.doublon) { %> <span class="neg">· déjà mis ?</span><% } %>
         <% } else if (d.statut === 'enregistre') { %><span class="pos">Enregistré</span>
+        <% } else if (d.statut === 'facturette') { %><span class="muted">Facturette CB — en attente de l'opération correspondante</span>
         <% } else { %><span class="muted">Ignoré</span><% } %>
       </td>
     </tr>

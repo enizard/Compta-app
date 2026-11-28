@@ -324,6 +324,7 @@ let fileAttente = Promise.resolve();
 function mettreEnFile(lotId, f, userId) {
   fileAttente = fileAttente.then(() => traiterLot(lotId, f, userId)).catch((e) => console.error('File :', e))
     .then(() => creerOperationsAuto(lotId)).catch((e) => console.error('Auto :', e))
+    .then(() => traiterFacturettes()).catch((e) => console.error('Facturettes :', e))
     .then(() => pool.query('UPDATE lots SET data=NULL WHERE id=$1', [lotId]).catch(() => {}));
 }
 
@@ -331,24 +332,70 @@ function mettreEnFile(lotId, f, userId) {
 // sont déterminés au rapprochement bancaire. Les doublons probables restent à valider.
 // ---------- reçus de paiement ----------
 // Facture déjà saisie que ce reçu règle : même n° de facture, sinon même fournisseur + montant + date proche.
-async function factureDuRecu(r) {
+async function factureDuRecu(r, sauf = null) {
   if (r.numero_facture) {
     const { rows } = await pool.query(
-      "SELECT id FROM operations WHERE regexp_replace(lower(numero_facture), '[^a-z0-9]', '', 'g') = regexp_replace(lower($1), '[^a-z0-9]', '', 'g') ORDER BY id DESC LIMIT 1",
-      [r.numero_facture]);
+      "SELECT id FROM operations WHERE regexp_replace(lower(numero_facture), '[^a-z0-9]', '', 'g') = regexp_replace(lower($1), '[^a-z0-9]', '', 'g') AND id <> COALESCE($2, 0) AND COALESCE(type_document, '') <> 'facturette' ORDER BY id DESC LIMIT 1",
+      [r.numero_facture, sauf]);
     if (rows[0]) return rows[0].id;
   }
   const paye = r.montant_paye || r.montant_ttc;
   if (!paye) return null;
   const { rows } = await pool.query(`
-    SELECT o.id, o.tiers, f.cle FROM operations o LEFT JOIN fournisseurs f ON f.id = o.fournisseur_id
-    WHERE o.type = 'depense' AND o.recu_nom IS NULL
+    SELECT o.id, o.tiers, o.date_op, f.cle FROM operations o LEFT JOIN fournisseurs f ON f.id = o.fournisseur_id
+    WHERE o.type = 'depense' AND o.recu_nom IS NULL AND o.id <> COALESCE($4, 0) AND COALESCE(o.type_document, '') <> 'facturette'
       AND (ABS(o.montant_ttc - $1) < 0.01 OR ABS(COALESCE(o.montant_debite, -1) - $1) < 0.01 OR ABS(o.montant_ttc - $2) < 0.01)
       AND ($3::date IS NULL OR ABS(o.date_op - $3::date) <= 60)
-    ORDER BY ABS(o.date_op - COALESCE($3::date, o.date_op)), o.id DESC`, [paye, r.montant_ttc || paye, r.date || null]);
+    ORDER BY ABS(o.date_op - COALESCE($3::date, o.date_op)), o.id DESC`, [paye, r.montant_ttc || paye, r.date || null, sauf]);
   const k = fournisseurs.cle(r.fournisseur || '');
   const memes = rows.filter((o) => k && (o.cle === k || fournisseurs.cle(o.tiers || '') === k));
-  return memes.length ? memes[0].id : null;
+  if (memes.length) return memes[0].id;
+  // Facturette CB : le nom du commerçant diffère souvent ; une seule opération du même montant à 3 jours près suffit.
+  if (r.type_document === 'facturette' && r.date) {
+    const proches = rows.filter((o) => o.date_op && Math.abs(new Date(o.date_op) - new Date(r.date)) <= 3 * 864e5);
+    if (proches.length === 1) return proches[0].id;
+  }
+  return null;
+}
+
+// Facturette CB : jamais une opération. Rattachée comme reçu à l'opération correspondante,
+// sinon mise en attente (statut 'facturette') et retentée à chaque nouvelle opération.
+let facturettesEnCours = false;
+async function traiterFacturettes() {
+  if (facturettesEnCours) return; facturettesEnCours = true;
+  try {
+    const { rows } = await pool.query(`SELECT id, nom, mimetype, data, resultat FROM depots
+      WHERE statut IN ('a_valider', 'facturette') AND erreur IS NULL AND resultat->>'type_document' = 'facturette' ORDER BY id`);
+    for (const d of rows) {
+      const opId = await factureDuRecu(d.resultat);
+      if (opId) {
+        await rattacherRecu(opId, d.resultat, { nom: d.nom, mimetype: d.mimetype, data: d.data });
+        await pool.query("UPDATE depots SET statut='enregistre', operation_id=$2 WHERE id=$1", [d.id, opId]);
+      } else await pool.query("UPDATE depots SET statut='facturette', operation_id=NULL WHERE id=$1", [d.id]);
+    }
+  } finally { facturettesEnCours = false; }
+}
+
+// Nettoyage unique : les facturettes déjà enregistrées comme opérations sont rattachées ou mises en attente.
+async function nettoyerFacturettes() {
+  const { rows } = await pool.query(`SELECT o.id, o.montant_ttc, to_char(o.date_op, 'YYYY-MM-DD') AS date, o.tiers, o.paiement, o.carte,
+      o.justif_nom, o.justif_type, o.justif_data, d.id AS depot_id, d.resultat
+    FROM operations o LEFT JOIN LATERAL (SELECT id, resultat FROM depots WHERE operation_id = o.id ORDER BY id DESC LIMIT 1) d ON TRUE
+    WHERE o.type = 'depense' AND (o.type_document = 'facturette' OR d.resultat->>'type_document' = 'facturette')`);
+  let rattachees = 0, attente = 0;
+  for (const o of rows) {
+    const r = o.resultat || { type_document: 'facturette', montant_ttc: Number(o.montant_ttc), date: o.date, fournisseur: o.tiers, carte: o.carte };
+    const cible = await factureDuRecu(r, o.id);
+    if (cible && o.justif_data) await rattacherRecu(cible, r, { nom: o.justif_nom, mimetype: o.justif_type, data: o.justif_data });
+    if (o.depot_id) await pool.query('UPDATE depots SET statut=$2, operation_id=$3 WHERE id=$1', [o.depot_id, cible ? 'enregistre' : 'facturette', cible || null]);
+    // Sans dépôt d'origine, le fichier est conservé dans un dépôt en attente.
+    else if (!cible && o.justif_data) await pool.query(`INSERT INTO depots (nom, mimetype, data, resultat, statut) VALUES ($1,$2,$3,$4,'facturette')`,
+      [o.justif_nom, o.justif_type, o.justif_data, r]);
+    await pool.query('DELETE FROM operations WHERE id=$1', [o.id]);
+    if (cible) rattachees++; else attente++;
+  }
+  console.log(`Facturettes : ${rattachees} rattachées, ${attente} en attente`);
+  await releves.rapprocher();
 }
 
 // Rattache un reçu à sa facture : date et moyen de paiement, carte, montant débité, reçu joint.
@@ -409,6 +456,7 @@ async function creerOperationsAuto(lotId) {
       await pool.query("UPDATE depots SET statut='ignore' WHERE id=$1", [d.id]);
       continue;
     }
+    if (r.type_document === 'facturette') continue; // traitée par traiterFacturettes
     if (preuvePaiement) {
       const opFact = await factureDuRecu(r);
       if (opFact) {
@@ -902,6 +950,7 @@ app.post('/operations', requireAuth, upload.single('justificatif'), async (req, 
     const { rows } = await pool.query('SELECT compte_id FROM lignes WHERE id=$1', [Number(req.body.ligne_id)]);
     return res.redirect(`/rapprochement?compte=${rows[0] ? rows[0].compte_id : ''}`);
   }
+  traiterFacturettes().catch((e) => console.error('Facturettes :', e));
   if (depotId) {
     await pool.query("UPDATE depots SET statut='enregistre', operation_id=$2 WHERE id=$1", [depotId, opId]);
     return res.redirect(await prochainDepot(depotId));
@@ -1422,6 +1471,17 @@ async function societesDepuisJustificatifs() {
   }
   if (n) console.log(`Société retrouvée sur ${n} justificatif(s).`);
 }
+setTimeout(async () => {
+  try {
+    const { rows } = await pool.query("SELECT 1 FROM app_config WHERE cle='facturettes_1'");
+    if (!rows[0]) {
+      await pool.query("INSERT INTO app_config (cle, valeur) VALUES ('facturettes_1', '1') ON CONFLICT DO NOTHING");
+      await nettoyerFacturettes();
+    }
+    await traiterFacturettes();
+  } catch (e) { console.error('Facturettes :', e.message); }
+}, 20000);
+
 setTimeout(async () => {
   try {
     const { rows } = await pool.query("SELECT 1 FROM app_config WHERE cle='societes_justifs_2'");

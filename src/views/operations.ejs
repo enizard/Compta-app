@@ -84,7 +84,7 @@
     <input name="q" type="search" placeholder="Libellé, tiers, n° de facture…" value="<%= q.q || '' %>"></label>
   <div class="filtre-actions">
     <button>Filtrer</button>
-    <% if (actifs) { %><a class="effacer" href="/operations">Effacer les filtres</a><% } %>
+    <% if (actifs) { %><a class="effacer" href="/operations?reset=1">Effacer les filtres</a><% } %>
   </div>
 </form>
 

@@ -723,8 +723,13 @@ app.post('/depot/:id/ignorer', requireAuth, async (req, res) => {
 });
 
 app.get('/operations', requireAuth, async (req, res) => {
-  const q = { annee: String(new Date().getFullYear()), ...req.query };
-  if (req.query.annee === '') q.annee = '';
+  // Filtres gardés en mémoire (session) : sans paramètre, on reprend les derniers ; ?reset=1 les efface.
+  if (req.query.reset) { delete req.session.filtresAchats; return res.redirect('/operations'); }
+  let rq = req.query;
+  if (Object.keys(rq).length) req.session.filtresAchats = { ...rq };
+  else if (req.session.filtresAchats) rq = req.session.filtresAchats;
+  const q = { annee: String(new Date().getFullYear()), ...rq };
+  if (rq.annee === '') q.annee = '';
   const { sql, params } = buildFilters(q);
   const { rows } = await pool.query(`${OPS_SELECT} ${sql} ORDER BY o.date_op DESC, o.id DESC`, params);
   rows.forEach((o) => { o.alertes = conformite(o); });

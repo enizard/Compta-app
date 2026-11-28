@@ -109,6 +109,11 @@ function buildFilters(q) {
   if (q.mois) { params.push(Number(q.mois)); where.push(`EXTRACT(MONTH FROM o.date_op) = $${params.length}`); }
   if (q.type === 'recette' || q.type === 'depense') { params.push(q.type); where.push(`o.type = $${params.length}`); }
   if (q.categorie) { params.push(Number(q.categorie)); where.push(`o.categorie_id = $${params.length}`); }
+  // Rapprochement : trouvée sur un relevé, pas encore trouvée (hors avance CC), ou payée en avance CC.
+  const rappro = 'EXISTS (SELECT 1 FROM lignes x WHERE x.operation_id = o.id)';
+  if (q.rappro === 'oui') where.push(rappro);
+  else if (q.rappro === 'non') where.push(`NOT ${rappro} AND COALESCE(o.paiement, '') NOT LIKE 'Avance CC%'`);
+  else if (q.rappro === 'cc') where.push(`NOT ${rappro} AND o.paiement LIKE 'Avance CC%'`);
   if (q.q) { params.push(`%${q.q}%`); where.push(`(o.libelle ILIKE $${params.length} OR o.tiers ILIKE $${params.length} OR o.numero_facture ILIKE $${params.length})`); }
   return { sql: where.length ? 'WHERE ' + where.join(' AND ') : '', params };
 }

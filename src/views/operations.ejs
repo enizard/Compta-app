@@ -62,6 +62,12 @@
     <option value="">Toutes catégories</option>
     <% categories.forEach(c => { %><option value="<%= c.id %>" <%= String(q.categorie) === String(c.id) ? 'selected' : '' %>><%= c.nom %></option><% }) %>
   </select>
+  <select name="rappro">
+    <option value="">Rapprochés et non rapprochés</option>
+    <option value="oui" <%= q.rappro === 'oui' ? 'selected' : '' %>>Rapprochés</option>
+    <option value="non" <%= q.rappro === 'non' ? 'selected' : '' %>>Non rapprochés</option>
+    <option value="cc" <%= q.rappro === 'cc' ? 'selected' : '' %>>Avance CC</option>
+  </select>
   <input name="q" placeholder="Rechercher…" value="<%= q.q || '' %>">
   <button>Filtrer</button>
 </form>

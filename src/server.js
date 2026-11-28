@@ -449,8 +449,8 @@ async function creerOperationsAuto(lotId) {
         await releves.paiementDepuisDocument(r), r.carte || null,
         d.nom, d.mimetype, d.data, l[0].created_by,
         r.montant_paye && Math.abs(r.montant_paye - r.montant_ttc) > 0.01 ? r.montant_paye : null,
-        r.numero_facture || null, ['recu', 'facturette'].includes(r.type_document) ? r.date : null,
-        vente ? 'recette' : 'depense', vente ? 'Non réglé' : null]);
+        r.numero_facture || null, ['recu', 'facturette', 'ticket'].includes(r.type_document) ? r.date : null,
+        vente ? 'recette' : 'depense', vente ? 'Non réglé' : ['recu', 'facturette', 'ticket'].includes(r.type_document) ? 'Réglé' : null]);
     if (!vente) await fournisseurs.lierOperation(ins[0].id, r.fournisseur);
     await pool.query("UPDATE depots SET statut='enregistre', operation_id=$2 WHERE id=$1", [d.id, ins[0].id]);
     crees++;
@@ -606,7 +606,9 @@ app.get('/depot/:id', requireAuth, async (req, res) => {
   const op = {
     date_op: r.date || new Date().toISOString().slice(0, 10),
     type: vente ? 'recette' : 'depense',
-    reglement: vente ? 'Non réglé' : undefined,
+    // Ticket de caisse, facturette ou reçu : payé sur place, à la date du document.
+    reglement: vente ? 'Non réglé' : ['recu', 'facturette', 'ticket'].includes(r.type_document) ? 'Réglé' : undefined,
+    date_paiement: !vente && ['recu', 'facturette', 'ticket'].includes(r.type_document) ? r.date : undefined,
     entite_id: ent ? ent.id : null,
     categorie_id: cat ? cat.id : null,
     libelle: r.libelle || (r.fournisseur ? `${vente ? 'Facture' : 'Achat'} ${r.fournisseur}` : ''),

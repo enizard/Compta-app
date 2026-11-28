@@ -914,6 +914,18 @@ app.get('/operations/:id/edit', requireAuth, async (req, res) => {
   if (!rows[0]) return res.status(404).send('Introuvable');
   const op = rows[0];
   op.date_op = new Date(op.date_op.getTime() - op.date_op.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  // Ticket déjà chargé : on complète les valeurs par défaut manquantes (réglé à la date du ticket, livré).
+  if (!op.type_document) {
+    const { rows: d } = await pool.query("SELECT resultat->>'type_document' AS t FROM depots WHERE operation_id=$1 AND resultat IS NOT NULL ORDER BY id DESC LIMIT 1", [op.id]);
+    if (d[0] && d[0].t) { op.type_document = d[0].t; await pool.query('UPDATE operations SET type_document=$1 WHERE id=$2', [op.type_document, op.id]); }
+  }
+  if (op.type === 'depense' && ['ticket', 'facturette', 'recu'].includes(op.type_document)) {
+    if (!op.reglement) op.reglement = 'Réglé';
+    if (!op.date_paiement && op.reglement === 'Réglé') op.date_paiement = op.date_op;
+    if (!op.livraison && op.type_document === 'ticket') op.livraison = 'Livré en totalité';
+    await pool.query('UPDATE operations SET reglement=$1, date_paiement=$2, livraison=$3 WHERE id=$4',
+      [op.reglement, op.date_paiement || null, op.livraison || null, op.id]);
+  }
   const { rows: regs } = await pool.query(
     "SELECT to_char(date_reg, 'YYYY-MM-DD') AS date_reg, montant, paiement FROM reglements WHERE operation_id=$1 ORDER BY date_reg NULLS LAST, id", [op.id]);
   op.reglements = regs;

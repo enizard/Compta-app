@@ -144,7 +144,7 @@ async function analyser(buffer, mimetype, categories) {
 
 const PROMPT_CLASSER = `Regarde ce document (première page) et dis de quoi il s'agit. Réponds UNIQUEMENT en JSON :
 {
-  "nature": "tickets" | "releve_compte" | "releve_carte",
+  "nature": "tickets" | "releve_compte" | "releve_carte" | "note_frais",
   "banque": "CIC" | "AMEX" | "AUTRE" | null,
   "societe": "LMF" | "SAN" | "BMG" | "SCI" | null,
   "titulaire": string|null,
@@ -157,6 +157,7 @@ const PROMPT_CLASSER = `Regarde ce document (première page) et dis de quoi il s
 - "tickets" : facture d'achat, ticket de caisse, facturette de carte bancaire, reçu de paiement, ou scan de plusieurs de ces documents.
 - "releve_compte" : relevé / extrait de compte bancaire (liste de mouvements débit/crédit d'un compte courant).
 - "releve_carte" : relevé des opérations d'une carte de paiement (détail des paiements carte d'un mois, carte CIC à débit différé, ou relevé American Express).
+- "note_frais" : NOTE DE FRAIS (« note de frais », « expense report », « frais à rembourser ») : liste de dépenses avancées par une personne, avec un total à lui rembourser.
 - banque : "AMEX" pour tout relevé American Express (y compris carte American Express distribuée par le CIC) ; "CIC" pour CIC / Crédit Mutuel-CIC.
 - societe : d'après le titulaire / la raison sociale : "LMF" ; "SAN" = Simple and New ; "BMG" ; "SCI" = SCI E NIZARD.
 - numero : les 4 derniers chiffres du numéro de compte ou de carte, sinon null.
@@ -194,7 +195,7 @@ IMPORTANT — détail de carte à débit différé : un extrait de compte CIC co
 
 async function classer(buffer, mimetype) {
   const r = await appel(await toContentBlock(buffer, mimetype), PROMPT_CLASSER, 1024);
-  if (!['tickets', 'releve_compte', 'releve_carte'].includes(r.nature)) r.nature = 'tickets';
+  if (!['tickets', 'releve_compte', 'releve_carte', 'note_frais'].includes(r.nature)) r.nature = 'tickets';
   r.societe_nom = r.societe ? SOCIETES[r.societe] || null : null;
   return r;
 }

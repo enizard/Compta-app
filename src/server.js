@@ -259,8 +259,20 @@ async function traiterReleve(lotId, fichier, pages, info, cats, userId) {
 }
 
 // Traitement en arrière-plan d'un lot (évite la limite de 30 s des requêtes Heroku).
+// Note de frais reconnue dans un dépôt : elle va dans les Notes de frais (aucune opération créée).
+async function lotNoteFrais(lotId, fichier, userId) {
+  const { id } = await creerNoteFrais(fichier, userId);
+  await pool.query("UPDATE lots SET statut='termine', nature='note_frais', info=$2, pages_traitees=COALESCE(total_pages, 1) WHERE id=$1",
+    [lotId, `Note de frais n° ${id}`]);
+}
+
 async function traiterLot(lotId, fichier, userId) {
   try {
+    // Fichier Excel : seule une note de frais est attendue sous ce format.
+    if (EXCEL.test(fichier.mimetype || '') || EXCEL.test(fichier.originalname || '')) {
+      await pool.query("UPDATE lots SET total_pages=1, nature='note_frais' WHERE id=$1", [lotId]);
+      return await lotNoteFrais(lotId, fichier, userId);
+    }
     const { categories } = await refs();
     const cats = categories.map((c) => c.nom);
     let pages;
@@ -277,6 +289,7 @@ async function traiterLot(lotId, fichier, userId) {
       try { info = await classer(pages[0].buf, pages[0].type); } catch (e) { console.error(`Lot ${lotId} classement :`, e.message); }
     }
     await pool.query('UPDATE lots SET nature=$1 WHERE id=$2', [info.nature, lotId]);
+    if (info.nature === 'note_frais') return await lotNoteFrais(lotId, fichier, userId);
     if (info.nature !== 'tickets') return await traiterReleve(lotId, fichier, pages, info, cats, userId);
 
     const base = fichier.originalname.replace(/\.[^.]+$/, '');
@@ -600,7 +613,8 @@ app.post('/depot', requireAuth, upload.array('fichier', 50), async (req, res) =>
     else if (b.subarray(0, 4).toString('hex') === '89504e47') f.mimetype = 'image/png';
     else if (b.subarray(4, 12).toString('latin1').startsWith('ftyphei')) f.mimetype = 'image/heic';
   }
-  const refuses = fichiers.filter((f) => !/^image\/|^application\/pdf$/.test(f.mimetype));
+  for (const f of fichiers) if (EXCEL.test(f.originalname)) f.mimetype = /\.xls$/i.test(f.originalname) ? 'application/vnd.ms-excel' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  const refuses = fichiers.filter((f) => !/^image\/|^application\/pdf$/.test(f.mimetype) && !EXCEL.test(f.mimetype));
   const ids = [];
   const dejaMis = [], deja = [];
   const vus = new Set();
@@ -655,7 +669,7 @@ app.post('/depot', requireAuth, upload.array('fichier', 50), async (req, res) =>
 const SOURCE_LOT = (l) => l.source === 'email' ? 'Boîte factures' : l.info === 'Session annuelle de téléchargement' ? 'Session annuelle'
   : l.info === 'Dépôt groupé' ? 'Dépôt groupé' : 'Dépôt';
 app.get('/depots', requireAuth, async (req, res) => {
-  const { rows: lots } = await pool.query(`SELECT l.id, l.nom, l.statut, l.info, l.source, l.erreur, l.total_pages, l.pages_traitees,
+  const { rows: lots } = await pool.query(`SELECT l.id, l.nom, l.statut, l.info, l.source, l.nature, l.erreur, l.total_pages, l.pages_traitees,
       l.created_at, (l.data IS NOT NULL) AS a_fichier,
       (SELECT COUNT(*)::int FROM releves r WHERE r.lot_id = l.id) AS nb_releves,
       (SELECT COUNT(*)::int FROM lignes g JOIN releves r ON r.id = g.releve_id WHERE r.lot_id = l.id) AS nb_lignes
@@ -683,6 +697,9 @@ app.get('/depots', requireAuth, async (req, res) => {
       continue;
     }
     if (l.nb_releves) { lignes.push({ ...base, k: 'ok', fichier: l.nom, lu: `Relevé bancaire · ${l.nb_lignes} lignes`, pourquoi: '', action: 'Voir le relevé', href: '/rapprochement' }); continue; }
+    if (l.nature === 'note_frais' && /^Note de frais n° \d+/.test(l.info || '')) {
+      lignes.push({ ...base, k: 'ok', fichier: l.nom, lu: l.info, pourquoi: 'Rangée dans les notes de frais.', action: 'Voir la note', href: `/notes-frais/${l.info.match(/\d+/)[0]}` }); continue;
+    }
     const ds = deps.filter((d) => d.lot_id === l.id);
     const plusieurs = ds.length > 1 || (l.total_pages || 0) > 1;
     for (const d of ds) {
@@ -803,6 +820,8 @@ app.get('/lot/:id', requireAuth, async (req, res) => {
   const e = await etatLot(req.params.id);
   if (!e) return res.redirect('/');
   const aValider = e.depots.filter((d) => d.statut === 'a_valider');
+  // Note de frais reconnue : on ouvre sa fiche.
+  if (e.lot.nature === 'note_frais' && /^Note de frais n° \d+/.test(e.lot.info || '')) return res.redirect(`/notes-frais/${e.lot.info.match(/\d+/)[0]}`);
   if (!req.query.liste) {
     // Dès qu'un ticket est lu, on ouvre son formulaire.
     if (aValider.length) return res.redirect(`/depot/${aValider[0].id}`);
@@ -1237,6 +1256,19 @@ async function majFacturesNote(id) {
       date_paiement=COALESCE(o.date_paiement, l.date_op), updated_at=NOW()
     FROM lignes l WHERE l.note_frais_id=$1 AND o.note_frais_id=$1`, [id]);
 }
+// Crée une note de frais à partir d'un fichier (dépôt de la page Notes de frais, ou détectée dans un dépôt Achats).
+async function creerNoteFrais(f, userId) {
+  let r = {}, erreur = null;
+  try { if (process.env.ANTHROPIC_API_KEY) r = await lireNoteFrais(f.buffer, f.mimetype, f.originalname); } catch (e) { erreur = e.message; }
+  const { entites } = await refs();
+  const ent = entites.find((e) => e.nom === r.societe_nom);
+  const { rows } = await pool.query(`INSERT INTO notes_frais (entite_id, beneficiaire, date, periode, montant, nom, mimetype, data, lignes, created_by)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+  [ent ? ent.id : null, r.beneficiaire || null, r.date || null, r.periode || null, r.montant_total ?? null,
+    f.originalname, f.mimetype, f.buffer, JSON.stringify(r.lignes || []), userId]);
+  return { id: rows[0].id, erreur };
+}
+
 async function etatNotes(where = 'TRUE', params = []) {
   const { rows } = await pool.query(`SELECT n.id, n.entite_id, n.beneficiaire, n.date, n.periode, n.montant, n.nom, n.mimetype, n.lignes, n.notes,
       e.nom AS entite,
@@ -1257,16 +1289,9 @@ app.post('/notes-frais', requireAuth, upload.single('fichier'), async (req, res)
   const f = req.file;
   if (!f) { flash(req, 'Aucun fichier reçu.', 'err'); return res.redirect('/notes-frais'); }
   if (EXCEL.test(f.originalname)) f.mimetype = /\.xls$/i.test(f.originalname) ? 'application/vnd.ms-excel' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-  let r = {};
-  try { if (process.env.ANTHROPIC_API_KEY) r = await lireNoteFrais(f.buffer, f.mimetype, f.originalname); }
-  catch (e) { flash(req, `Lecture automatique impossible (${e.message}) : complétez à la main.`, 'err'); }
-  const { entites } = await refs();
-  const ent = entites.find((e) => e.nom === r.societe_nom);
-  const { rows } = await pool.query(`INSERT INTO notes_frais (entite_id, beneficiaire, date, periode, montant, nom, mimetype, data, lignes, created_by)
-    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
-  [ent ? ent.id : null, r.beneficiaire || null, r.date || null, r.periode || null, r.montant_total ?? null,
-    f.originalname, f.mimetype, f.buffer, JSON.stringify(r.lignes || []), req.session.user.id]);
-  res.redirect(`/notes-frais/${rows[0].id}`);
+  const { id, erreur } = await creerNoteFrais(f, req.session.user.id);
+  if (erreur) flash(req, `Lecture automatique impossible (${erreur}) : complétez à la main.`, 'err');
+  res.redirect(`/notes-frais/${id}`);
 });
 
 app.get('/notes-frais/:id/fichier', requireAuth, async (req, res) => {

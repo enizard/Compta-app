@@ -8,7 +8,7 @@ const crypto = require('crypto');
 const { pool, init } = require('./db');
 const LIVRAISONS = ['Non livré', 'Partiellement livré', 'Livré'];
 const REGLEMENTS = ['Réglé', 'Partiellement réglé', 'Non réglé'];
-const { analyser, classer, extraireLignes, decouperPdf, extrairePages, regrouperPages, PAIEMENTS } = require('./analyse');
+const { analyser, classer, extraireLignes, decouperPdf, extrairePages, regrouperPages, PAIEMENTS, lireNoteFrais, excelEnTexte, EXCEL } = require('./analyse');
 const releves = require('./releves');
 const { tamponner } = require('./tampon');
 const { PDFDocument } = require('pdf-lib');
@@ -70,7 +70,7 @@ app.use(async (req, res, next) => {
 const COURT = { 'Simple and New': 'SAN', 'SCI E NIZARD': 'SCI' };
 function libPaiement(p, entite) {
   if (!p) return '';
-  if (!entite || ['Avance CC', 'Autre'].includes(p)) return p;
+  if (!entite || ['Avance CC', 'Autre', 'Note de frais'].includes(p)) return p;
   return `${p} ${COURT[entite] || entite}`;
 }
 async function moyensParEntite() {
@@ -122,7 +122,8 @@ function buildFilters(q) {
   if (q.type === 'recette' || q.type === 'depense') { params.push(q.type); where.push(`o.type = $${params.length}`); }
   if (q.categorie) { params.push(Number(q.categorie)); where.push(`o.categorie_id = $${params.length}`); }
   // Rapprochement : trouvée sur un relevé, pas encore trouvée (hors avance CC), ou payée en avance CC.
-  const rappro = 'EXISTS (SELECT 1 FROM lignes x WHERE x.operation_id = o.id)';
+  // Une facture d'une note de frais remboursée compte comme rapprochée (via le virement de la note).
+  const rappro = '(EXISTS (SELECT 1 FROM lignes x WHERE x.operation_id = o.id) OR EXISTS (SELECT 1 FROM lignes x WHERE x.note_frais_id = o.note_frais_id))';
   if (q.rappro === 'oui') where.push(rappro);
   else if (q.rappro === 'non') where.push(`NOT ${rappro} AND COALESCE(o.paiement, '') NOT LIKE 'Avance CC%'`);
   else if (q.rappro === 'cc') where.push(`NOT ${rappro} AND o.paiement LIKE 'Avance CC%'`);
@@ -137,6 +138,7 @@ const OPS_SELECT = `
          o.justif_nom, o.justif_type, o.recu_type, o.invites, o.objet, o.type_document, o.reglement_saisi, o.entite_id, o.categorie_id, o.paiement, o.carte, o.livraison, o.reglement, o.montant_debite, o.numero_facture, to_char(o.date_paiement, 'YYYY-MM-DD') AS date_paiement, o.recu_nom,
          e.nom AS entite, c.nom AS categorie, u.nom AS auteur,
          EXISTS (SELECT 1 FROM lignes x WHERE x.operation_id = o.id) AS rapprochee,
+         o.note_frais_id, nf.beneficiaire AS ndf_benef, EXISTS (SELECT 1 FROM lignes x WHERE x.note_frais_id = o.note_frais_id) AS ndf_payee,
          -- Origine de l'opération (affichée dans la liste avec son explication).
          CASE WHEN o.facture_vente_id IS NOT NULL THEN 'vente'
               WHEN o.notes LIKE 'Écriture automatique%' THEN 'rien'
@@ -150,6 +152,7 @@ const OPS_SELECT = `
                      THEN 'ligne' END,
                 'manuel') END AS origine
   FROM operations o
+  LEFT JOIN notes_frais nf ON nf.id = o.note_frais_id
   LEFT JOIN entites e ON e.id = o.entite_id
   LEFT JOIN categories c ON c.id = o.categorie_id
   LEFT JOIN users u ON u.id = o.created_by`;
@@ -762,7 +765,7 @@ app.get('/lots/etat.json', requireAuth, async (req, res) => {
 async function listeComptes() {
   const { rows } = await pool.query(`
     SELECT c.*, e.nom AS entite,
-      COUNT(l.id) FILTER (WHERE l.operation_id IS NULL AND l.releve_carte_id IS NULL AND NOT l.ignoree)::int AS a_rapprocher
+      COUNT(l.id) FILTER (WHERE l.operation_id IS NULL AND l.releve_carte_id IS NULL AND NOT l.ignoree AND l.note_frais_id IS NULL)::int AS a_rapprocher
     FROM comptes c LEFT JOIN entites e ON e.id = c.entite_id LEFT JOIN lignes l ON l.compte_id = c.id
     GROUP BY c.id, e.nom ORDER BY e.nom NULLS LAST, c.banque, c.nature`);
   return rows.map((c) => ({ ...c, libelle: nomCompte(c) }));
@@ -1227,6 +1230,131 @@ app.get('/operations/:id/justificatif', requireAuth, async (req, res) => {
   res.send(r.justif_data);
 });
 
+// ---------- notes de frais ----------
+// Niveau 1 : la note ↔ le virement de remboursement (ligne de relevé). Niveau 2 : la note ↔ les factures qu'elle rembourse.
+async function majFacturesNote(id) {
+  await pool.query(`UPDATE operations o SET paiement='Note de frais', reglement='Réglé', reglement_saisi=TRUE,
+      date_paiement=COALESCE(o.date_paiement, l.date_op), updated_at=NOW()
+    FROM lignes l WHERE l.note_frais_id=$1 AND o.note_frais_id=$1`, [id]);
+}
+async function etatNotes(where = 'TRUE', params = []) {
+  const { rows } = await pool.query(`SELECT n.id, n.entite_id, n.beneficiaire, n.date, n.periode, n.montant, n.nom, n.mimetype, n.lignes, n.notes,
+      e.nom AS entite,
+      l.id AS ligne_id, l.date_op AS ligne_date, l.montant AS ligne_montant, l.libelle AS ligne_libelle,
+      (SELECT COUNT(*)::int FROM operations o WHERE o.note_frais_id = n.id) AS nb_factures,
+      (SELECT COALESCE(SUM(o.montant_ttc), 0) FROM operations o WHERE o.note_frais_id = n.id) AS total_factures
+    FROM notes_frais n LEFT JOIN entites e ON e.id = n.entite_id
+    LEFT JOIN LATERAL (SELECT * FROM lignes WHERE note_frais_id = n.id ORDER BY id LIMIT 1) l ON TRUE
+    WHERE ${where} ORDER BY n.date DESC NULLS LAST, n.id DESC`, params);
+  return rows;
+}
+
+app.get('/notes-frais', requireAuth, async (req, res) => {
+  res.render('notes_frais', { notes: await etatNotes(), ...(await refs()) });
+});
+
+app.post('/notes-frais', requireAuth, upload.single('fichier'), async (req, res) => {
+  const f = req.file;
+  if (!f) { flash(req, 'Aucun fichier reçu.', 'err'); return res.redirect('/notes-frais'); }
+  if (EXCEL.test(f.originalname)) f.mimetype = /\.xls$/i.test(f.originalname) ? 'application/vnd.ms-excel' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  let r = {};
+  try { if (process.env.ANTHROPIC_API_KEY) r = await lireNoteFrais(f.buffer, f.mimetype, f.originalname); }
+  catch (e) { flash(req, `Lecture automatique impossible (${e.message}) : complétez à la main.`, 'err'); }
+  const { entites } = await refs();
+  const ent = entites.find((e) => e.nom === r.societe_nom);
+  const { rows } = await pool.query(`INSERT INTO notes_frais (entite_id, beneficiaire, date, periode, montant, nom, mimetype, data, lignes, created_by)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+  [ent ? ent.id : null, r.beneficiaire || null, r.date || null, r.periode || null, r.montant_total ?? null,
+    f.originalname, f.mimetype, f.buffer, JSON.stringify(r.lignes || []), req.session.user.id]);
+  res.redirect(`/notes-frais/${rows[0].id}`);
+});
+
+app.get('/notes-frais/:id/fichier', requireAuth, async (req, res) => {
+  const { rows } = await pool.query('SELECT nom, mimetype, data FROM notes_frais WHERE id=$1', [req.params.id]);
+  if (!rows[0] || !rows[0].data) return res.status(404).send('Pas de fichier');
+  res.set('Content-Type', rows[0].mimetype || 'application/octet-stream');
+  res.set('Content-Disposition', `${EXCEL.test(rows[0].nom) ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(rows[0].nom)}`);
+  res.send(rows[0].data);
+});
+
+app.get('/notes-frais/:id', requireAuth, async (req, res) => {
+  const [n] = await etatNotes('n.id = $1', [req.params.id]);
+  if (!n) return res.redirect('/notes-frais');
+  // Aperçu d'un fichier Excel : son contenu en tableau.
+  let excel = null;
+  if (EXCEL.test(n.nom || '')) {
+    const { rows } = await pool.query('SELECT data FROM notes_frais WHERE id=$1', [n.id]);
+    try { excel = (await excelEnTexte(rows[0].data)).split('\n').map((l) => l.split(' ; ')); } catch (e) { excel = [[`Aperçu impossible : ${e.message}`]]; }
+  }
+  const montant = Math.abs(Number(n.montant || 0));
+  // Niveau 1 : virements candidats (débit du montant de la note, non rapprochés, de 15 jours avant à 120 jours après).
+  const { rows: virements } = n.ligne_id ? { rows: [] } : await pool.query(`SELECT l.id, l.date_op, l.libelle, l.montant, c.banque, c.numero, e.nom AS entite
+    FROM lignes l JOIN comptes c ON c.id = l.compte_id LEFT JOIN entites e ON e.id = c.entite_id
+    WHERE l.montant < 0 AND l.operation_id IS NULL AND l.note_frais_id IS NULL AND l.total_carte IS NULL AND NOT l.ignoree
+      AND (($1::numeric > 0 AND ABS(ABS(l.montant) - $1) < 0.01) OR l.libelle ~* '(NDF|NOTE DE FRAIS|FRAIS)' OR ($2::text <> '' AND l.libelle ILIKE '%' || $2 || '%'))
+      AND ($3::date IS NULL OR l.date_op BETWEEN $3::date - 15 AND $3::date + 120)
+    ORDER BY (ABS(ABS(l.montant) - $1) < 0.01) DESC, l.date_op LIMIT 30`,
+  [montant, (n.beneficiaire || '').split(/\s+/).pop() || '', n.date]);
+  // Niveau 2 : factures liées, et factures candidates (dépenses non rapprochées, payées « Autre » ou inconnu, autour de la période).
+  const { rows: factures } = await pool.query(`${OPS_SELECT} WHERE o.note_frais_id = $1 ORDER BY o.date_op`, [n.id]);
+  const { rows: candidates } = await pool.query(`${OPS_SELECT}
+    WHERE o.type = 'depense' AND o.note_frais_id IS NULL AND NOT EXISTS (SELECT 1 FROM lignes x WHERE x.operation_id = o.id)
+      AND COALESCE(o.paiement, 'Autre') IN ('Autre', 'Note de frais') AND ($1::int IS NULL OR o.entite_id IS NULL OR o.entite_id = $1)
+      AND ($2::date IS NULL OR o.date_op BETWEEN $2::date - 120 AND $2::date + 15)
+    ORDER BY o.date_op DESC LIMIT 60`, [n.entite_id, n.date]);
+  // Lignes lues dans la note : facture correspondante (même montant) cochée d'avance.
+  const lues = (n.lignes || []).map((x) => ({ ...x, op: candidates.find((o) => Math.abs(Number(o.montant_ttc) - Math.abs(Number(x.montant))) < 0.01) }));
+  const preselect = new Set(lues.filter((x) => x.op).map((x) => x.op.id));
+  res.render('note_frais', { n, excel, virements, factures, candidates, lues, preselect, ...(await refs()) });
+});
+
+app.post('/notes-frais/:id', requireAuth, async (req, res) => {
+  const b = req.body || {};
+  await pool.query('UPDATE notes_frais SET entite_id=$1, beneficiaire=$2, date=$3, periode=$4, montant=$5, notes=$6 WHERE id=$7',
+    [Number(b.entite_id) || null, (b.beneficiaire || '').trim() || null, b.date || null, (b.periode || '').trim() || null,
+      b.montant ? toNum(b.montant) : null, (b.notes || '').trim() || null, req.params.id]);
+  flash(req, 'Note de frais enregistrée.');
+  res.redirect(`/notes-frais/${req.params.id}`);
+});
+
+app.post('/notes-frais/:id/paiement', requireAuth, async (req, res) => {
+  const ligne = Number((req.body || {}).ligne_id);
+  if (ligne) {
+    await pool.query('UPDATE lignes SET note_frais_id=NULL WHERE note_frais_id=$1', [req.params.id]);
+    await pool.query('UPDATE lignes SET note_frais_id=$1 WHERE id=$2 AND operation_id IS NULL', [req.params.id, ligne]);
+    await majFacturesNote(req.params.id);
+    flash(req, 'Remboursement rapproché.');
+  }
+  res.redirect((req.body || {}).retour === 'releves' ? '/rapprochement' : `/notes-frais/${req.params.id}`);
+});
+
+app.post('/notes-frais/:id/paiement/defaire', requireAuth, async (req, res) => {
+  await pool.query('UPDATE lignes SET note_frais_id=NULL WHERE note_frais_id=$1', [req.params.id]);
+  res.redirect((req.body || {}).retour === 'releves' ? '/rapprochement' : `/notes-frais/${req.params.id}`);
+});
+
+app.post('/notes-frais/:id/factures', requireAuth, async (req, res) => {
+  const ids = [].concat((req.body || {}).op || []).map(Number).filter(Boolean);
+  if (ids.length) {
+    await pool.query(`UPDATE operations SET note_frais_id=$1, paiement='Note de frais', updated_at=NOW() WHERE id = ANY($2)`, [req.params.id, ids]);
+    await majFacturesNote(req.params.id);
+    flash(req, `${ids.length} facture(s) rattachée(s) à la note.`);
+  }
+  res.redirect(`/notes-frais/${req.params.id}`);
+});
+
+app.post('/notes-frais/:id/factures/:op/retirer', requireAuth, async (req, res) => {
+  await pool.query("UPDATE operations SET note_frais_id=NULL, paiement=CASE WHEN paiement='Note de frais' THEN NULL ELSE paiement END WHERE id=$1 AND note_frais_id=$2", [req.params.op, req.params.id]);
+  res.redirect(`/notes-frais/${req.params.id}`);
+});
+
+app.post('/notes-frais/:id/supprimer', requireAuth, async (req, res) => {
+  await pool.query("UPDATE operations SET paiement=NULL WHERE note_frais_id=$1 AND paiement='Note de frais'", [req.params.id]);
+  await pool.query('DELETE FROM notes_frais WHERE id=$1', [req.params.id]);
+  flash(req, 'Note de frais supprimée (les factures et le virement sont conservés, sans lien).');
+  res.redirect('/notes-frais');
+});
+
 // ---------- rapprochement ----------
 app.get('/rapprochement', requireAuth, async (req, res) => {
   const comptes = await listeComptes();
@@ -1253,15 +1381,17 @@ app.get('/rapprochement', requireAuth, async (req, res) => {
     SELECT * FROM (
       SELECT l.*, o.libelle AS op_libelle, o.tiers AS op_tiers, o.date_op AS op_date, o.justif_nom AS op_justif,
         o.entite_id AS op_entite_id, o.paiement AS op_paiement,
+        nfl.beneficiaire AS ndf_benef, nfl.montant AS ndf_montant,
         r.periode_debut AS rc_debut, r.periode_fin AS rc_fin,
         (SELECT COUNT(*) FROM lignes x WHERE x.releve_id = r.id)::int AS rc_nb,
         CASE WHEN l.ignoree OR (o.id IS NOT NULL AND o.justif_data IS NULL AND (o.justif_attendu
                OR o.notes LIKE 'Écriture automatique%' OR o.notes LIKE 'Encaissement automatique%')) THEN 'non_necessaire'
-             WHEN l.operation_id IS NOT NULL OR l.releve_carte_id IS NOT NULL THEN 'rapproche'
+             WHEN l.operation_id IS NOT NULL OR l.releve_carte_id IS NOT NULL OR l.note_frais_id IS NOT NULL THEN 'rapproche'
              ELSE 'a_rapprocher' END AS statut
       FROM lignes l
       LEFT JOIN operations o ON o.id = l.operation_id
       LEFT JOIN releves r ON r.id = l.releve_carte_id
+      LEFT JOIN notes_frais nfl ON nfl.id = l.note_frais_id
       WHERE l.compte_id = ANY($1) AND ($2 = '' OR to_char(l.date_op, 'YYYY-MM') = $2)
     ) x
     WHERE ${filtre === 'a_faire' ? "statut = 'a_rapprocher'" : filtre === 'rapproche' ? "statut = 'rapproche'"
@@ -1269,10 +1399,17 @@ app.get('/rapprochement', requireAuth, async (req, res) => {
     ORDER BY date_op DESC, id DESC`, [idsComptes, moisFiltre]);
   const { rows: moisDispo } = await pool.query(`SELECT DISTINCT to_char(date_op, 'YYYY-MM') AS m FROM lignes WHERE compte_id = ANY($1) ORDER BY m DESC`, [idsComptes]);
   const nomsEntites = Object.fromEntries((await refs()).entites.map((e) => [e.id, e.nom]));
+  // Notes de frais pas encore remboursées : proposées pour les virements du même montant (ou libellé « NDF »).
+  const { rows: notesOuvertes } = await pool.query(`SELECT n.id, n.beneficiaire, n.montant, n.date FROM notes_frais n
+    WHERE NOT EXISTS (SELECT 1 FROM lignes x WHERE x.note_frais_id = n.id) ORDER BY n.date DESC NULLS LAST`);
   for (const l of lignes) {
     const cpt = parId[l.compte_id] || {};
+    if (!l.operation_id && !l.note_frais_id && !l.total_carte && !l.ignoree && Number(l.montant) < 0) {
+      l.notesCands = notesOuvertes.filter((n) => (n.montant !== null && Math.abs(Math.abs(Number(n.montant)) - Math.abs(Number(l.montant))) < 0.01)
+        || /\bNDF\b|NOTE DE FRAIS/i.test(l.libelle));
+    }
     l.compte_lib = `${cpt.nature === 'carte' ? (cpt.banque === 'AMEX' ? 'AMEX' : 'Carte ' + cpt.banque) : cpt.banque} …${cpt.numero || '?'}`;
-    if (!l.operation_id && !l.total_carte && !l.ignoree) {
+    if (!l.operation_id && !l.note_frais_id && !l.total_carte && !l.ignoree) {
       // Suggestions (même montant, ±45 jours), y compris celles dont la société ou le paiement saisis diffèrent.
       const ctx = { ...l, nature: cpt.nature, banque: cpt.banque, entite_id: cpt.entite_id };
       l.suggestions = (await releves.candidats(ctx, 45, false)).map((o) => ({ ...o, ecarts: releves.ecarts(o, cpt, nomsEntites) }))
@@ -1570,7 +1707,7 @@ app.get('/a-scanner', requireAuth, async (req, res) => {
     SELECT l.id, l.date_op, l.libelle, l.montant, f.nom AS fournisseur, e.nom AS entite, c.banque, c.nature, c.id AS compte_id
     FROM lignes l JOIN fournisseurs f ON f.id = l.fournisseur_id JOIN comptes c ON c.id = l.compte_id
       LEFT JOIN entites e ON e.id = c.entite_id
-    WHERE f.mode = 'scan' AND l.operation_id IS NULL AND l.total_carte IS NULL AND NOT l.ignoree AND l.montant < 0
+    WHERE f.mode = 'scan' AND l.operation_id IS NULL AND l.total_carte IS NULL AND NOT l.ignoree AND l.note_frais_id IS NULL AND l.montant < 0
     ORDER BY l.date_op DESC, l.id`);
   res.render('a_scanner', { lignes: rows });
 });
@@ -1919,7 +2056,7 @@ app.get('/resultat', requireAdmin, async (req, res) => {
   const { rows: nr } = await pool.query(`${cte}
     SELECT c.entite_id, SUM(l.montant) FILTER (WHERE l.montant > 0) AS entrees, SUM(-l.montant) FILTER (WHERE l.montant < 0) AS sorties
     FROM lignes l JOIN comptes c ON c.id = l.compte_id JOIN p ON p.id = COALESCE(c.entite_id, 0) AND l.date_op BETWEEN p.debut AND p.fin
-    WHERE l.operation_id IS NULL AND l.releve_carte_id IS NULL AND l.total_carte IS NULL AND NOT l.ignoree
+    WHERE l.operation_id IS NULL AND l.releve_carte_id IS NULL AND l.total_carte IS NULL AND NOT l.ignoree AND l.note_frais_id IS NULL
     GROUP BY 1`, P);
   const bloc = (type) => {
     const cats = {};

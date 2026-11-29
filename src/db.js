@@ -207,6 +207,21 @@ async function init() {
     ALTER TABLE operations ADD COLUMN IF NOT EXISTS doc_a_invites BOOLEAN;
     ALTER TABLE operations ADD COLUMN IF NOT EXISTS type_document TEXT;
     ALTER TABLE operations ADD COLUMN IF NOT EXISTS reglement_saisi BOOLEAN NOT NULL DEFAULT FALSE;
+    CREATE TABLE IF NOT EXISTS notes_frais (
+      id SERIAL PRIMARY KEY,
+      entite_id INTEGER REFERENCES entites(id) ON DELETE SET NULL,
+      beneficiaire TEXT,
+      date DATE,
+      periode TEXT,
+      montant NUMERIC(12,2),
+      nom TEXT, mimetype TEXT, data BYTEA,
+      lignes JSONB,
+      notes TEXT,
+      created_by INTEGER REFERENCES users(id),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    ALTER TABLE lignes ADD COLUMN IF NOT EXISTS note_frais_id INTEGER REFERENCES notes_frais(id) ON DELETE SET NULL;
+    ALTER TABLE operations ADD COLUMN IF NOT EXISTS note_frais_id INTEGER REFERENCES notes_frais(id) ON DELETE SET NULL;
     ALTER TABLE fournisseurs ADD COLUMN IF NOT EXISTS encaissement_auto BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE operations ADD COLUMN IF NOT EXISTS fournisseur_id INTEGER REFERENCES fournisseurs(id) ON DELETE SET NULL;
     CREATE TABLE IF NOT EXISTS reglements (

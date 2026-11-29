@@ -110,7 +110,11 @@
       <td><%= libPaiement(o.paiement, o.entite) %><% if (!o.paiement && o.type === 'depense') { %><span class="muted">À déterminer</span><% } %></td>
       <td class="<%= reg === 'Réglé' ? 'pos' : reg === 'Non réglé' ? 'neg' : 'warn' %>"><%= reg === 'Réglé' ? '✓ Réglé' : reg === 'Non réglé' ? 'Non réglé' : reg %></td>
       <% const avanceCC = /^Avance CC/.test(o.paiement || ''); %>
+      <% if (o.note_frais_id && !o.rapprochee) { %>
+      <td class="<%= o.ndf_payee ? 'pos' : 'warn' %>" style="white-space:nowrap" title="Dans la note de frais n° <%= o.note_frais_id %><%= o.ndf_benef ? ' (' + o.ndf_benef + ')' : '' %><%= o.ndf_payee ? ', remboursée' : ', pas encore remboursée' %>"><a href="/notes-frais/<%= o.note_frais_id %>"><%= o.ndf_payee ? '✓ Note de frais' : 'Note de frais' %></a></td>
+      <% } else { %>
       <td class="<%= o.rapprochee ? 'pos' : avanceCC ? 'muted' : 'neg' %>" style="white-space:nowrap" title="<%= o.rapprochee ? 'Trouvée sur un relevé bancaire' : avanceCC ? 'Payée par l\'associé (avance en compte courant) : pas de ligne bancaire à rapprocher' : 'Pas encore trouvée sur un relevé bancaire' %>"><%= o.rapprochee ? '✓ Rapproché' : avanceCC ? 'Avance CC' : 'Non rapproché' %></td>
+      <% } %>
       <td class="r <%= o.type === 'recette' ? 'pos' : 'neg' %>"><%= o.type === 'recette' ? '+' : '−' %> <%= fmt(o.montant_ttc) %></td>
       <td class="r"><%= Number(o.tva) ? fmt(o.tva) : '' %></td>
       <td><% if (o.alertes && o.alertes.length) { %><span class="badge warn" title="<%= o.alertes.join('\n') %>">⚠ à compléter</span> <% } %><% if (o.rapprochee) { %><span title="Rapprochée avec le relevé">🏦</span><% } %><% if (o.justif_nom) { %><a href="/operations/<%= o.id %>/justificatif" target="_blank">📎</a><% } else if (!o.rapprochee) { %><span class="muted">—</span><% } %></td>

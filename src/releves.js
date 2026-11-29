@@ -53,7 +53,7 @@ async function rapprocher() {
   const { rows: totaux } = await pool.query(`
     SELECT l.id, l.montant, l.date_op, l.total_carte, c.entite_id
     FROM lignes l JOIN comptes c ON c.id = l.compte_id
-    WHERE l.total_carte IS NOT NULL AND l.releve_carte_id IS NULL AND NOT l.ignoree`);
+    WHERE l.total_carte IS NOT NULL AND l.releve_carte_id IS NULL AND NOT l.ignoree AND l.note_frais_id IS NULL`);
   for (const t of totaux) {
     const { rows } = await pool.query(`
       SELECT r.id FROM releves r JOIN comptes c ON c.id = r.compte_id
@@ -72,7 +72,7 @@ async function rapprocher() {
   const { rows: lignes } = await pool.query(`
     SELECT l.id, l.montant, l.date_op, c.nature, c.banque, c.entite_id
     FROM lignes l JOIN comptes c ON c.id = l.compte_id
-    WHERE l.operation_id IS NULL AND l.total_carte IS NULL AND NOT l.ignoree
+    WHERE l.operation_id IS NULL AND l.total_carte IS NULL AND NOT l.ignoree AND l.note_frais_id IS NULL
     ORDER BY l.date_op`);
   for (const l of lignes) {
     const cands = await candidats(l, 10);
@@ -100,7 +100,7 @@ async function encaissementsAuto() {
   const { rows } = await pool.query(`
     SELECT l.id, l.date_op, l.libelle, l.montant, c.entite_id, c.nature, c.banque, f.id AS fid, COALESCE(f.nom, 'Stripe') AS fnom
     FROM lignes l JOIN comptes c ON c.id = l.compte_id LEFT JOIN fournisseurs f ON f.id = l.fournisseur_id
-    WHERE l.montant > 0 AND l.operation_id IS NULL AND l.total_carte IS NULL AND NOT l.ignoree AND c.entite_id IS NOT NULL
+    WHERE l.montant > 0 AND l.operation_id IS NULL AND l.total_carte IS NULL AND NOT l.ignoree AND l.note_frais_id IS NULL AND c.entite_id IS NOT NULL
       AND (f.encaissement_auto OR (f.id IS NULL AND l.libelle ~* 'stripe'))`);
   const { rows: cat } = await pool.query("SELECT id FROM categories WHERE nom = 'Ventes / honoraires'");
   for (const l of rows) {
@@ -119,7 +119,7 @@ async function ecrituresSansFacture() {
   const { rows } = await pool.query(`
     SELECT l.id, l.date_op, l.libelle, l.montant, c.entite_id, c.nature, c.banque, f.id AS fid, f.nom AS fnom, f.cle, (f.mode = 'rien' OR f.ecriture_auto) AS rien
     FROM lignes l JOIN comptes c ON c.id = l.compte_id JOIN fournisseurs f ON f.id = l.fournisseur_id
-    WHERE (f.mode = 'rien' OR f.ecriture_auto OR f.recup_annuelle) AND l.operation_id IS NULL AND l.total_carte IS NULL AND NOT l.ignoree AND c.entite_id IS NOT NULL`);
+    WHERE (f.mode = 'rien' OR f.ecriture_auto OR f.recup_annuelle) AND l.operation_id IS NULL AND l.total_carte IS NULL AND NOT l.ignoree AND l.note_frais_id IS NULL AND c.entite_id IS NOT NULL`);
   let n = 0;
   for (const l of rows) {
     // Rien à faire (URSSAF, impôts, salaires…) : catégorie habituelle du fournisseur, sinon celle de l'organisme.
@@ -215,7 +215,7 @@ async function candidats(l, jours, strict = true) {
       filtre += l.banque === 'AMEX' ? "AND (o.paiement = 'AMEX' OR o.paiement IS NULL)" : "AND (o.paiement = 'CB CIC' OR o.paiement IS NULL)";
     } else {
       // Sur le compte courant : pas les achats payés par carte (ils sont dans le relevé de carte) ni les avances en compte courant.
-      filtre += "AND (o.paiement IS NULL OR o.paiement NOT IN ('CB CIC','AMEX','Avance CC'))";
+      filtre += "AND (o.paiement IS NULL OR o.paiement NOT IN ('CB CIC','AMEX','Avance CC','Note de frais')) AND o.note_frais_id IS NULL";
     }
   }
   const { rows } = await pool.query(`

@@ -1,0 +1,36 @@
+<%- include('partials/header') %>
+<div class="head"><h1>Notes de frais</h1></div>
+<p class="muted">Dépenses avancées par une personne et remboursées par la société. Chaque note se rapproche à deux niveaux : <strong>son remboursement</strong> (le virement sur le relevé) et <strong>les factures</strong> qu'elle couvre.</p>
+
+<form method="post" action="/notes-frais" enctype="multipart/form-data" id="fndf">
+  <label class="drop compacte" id="zoneNdf">
+    <strong>Déposer une note de frais</strong>
+    <span class="muted">PDF, photo ou fichier Excel : bénéficiaire, total et lignes sont lus automatiquement.</span>
+    <input type="file" name="fichier" accept="application/pdf,image/*,.xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" hidden onchange="document.getElementById('zoneNdf').querySelector('strong').textContent = 'Lecture en cours…'; this.form.submit()">
+  </label>
+</form>
+
+<table class="triable">
+  <thead><tr><th>N°</th><th>Date</th><th>Bénéficiaire</th><th>Société</th><th class="r">Montant</th><th>Remboursement</th><th>Factures</th></tr></thead>
+  <tbody>
+  <% notes.forEach(n => { const ecart = Math.abs(Number(n.montant || 0)) - Number(n.total_factures || 0); %>
+    <tr class="cliquable" onclick="location.href='/notes-frais/<%= n.id %>'">
+      <td class="muted"><%= n.id %></td>
+      <td><%= n.date ? n.date.toLocaleDateString('fr-FR') : '' %><% if (n.periode) { %><br><small class="muted"><%= n.periode %></small><% } %></td>
+      <td><strong><%= n.beneficiaire || '—' %></strong></td>
+      <td><%= n.entite || '' %><% if (!n.entite) { %><span class="a-determiner">⚠ Société à déterminer</span><% } %></td>
+      <td class="r"><%= n.montant !== null ? fmt(n.montant) + ' €' : '—' %></td>
+      <td class="<%= n.ligne_id ? 'pos' : 'neg' %>"><%= n.ligne_id ? '✓ Remboursée le ' + n.ligne_date.toLocaleDateString('fr-FR') : 'Remboursement non trouvé' %></td>
+      <td class="<%= n.nb_factures && Math.abs(ecart) < 0.01 ? 'pos' : 'warn' %>"><%= n.nb_factures %> facture(s) · <%= fmt(n.total_factures) %> €<% if (n.montant !== null && Math.abs(ecart) >= 0.01) { %><br><small>écart <%= fmt(ecart) %> €</small><% } %></td>
+    </tr>
+  <% }) %>
+  <% if (!notes.length) { %><tr><td colspan="7" class="muted center">Aucune note de frais.</td></tr><% } %>
+  </tbody>
+</table>
+<script>
+  const z = document.getElementById('zoneNdf');
+  z.addEventListener('dragover', (e) => { e.preventDefault(); z.classList.add('over'); });
+  z.addEventListener('dragleave', () => z.classList.remove('over'));
+  z.addEventListener('drop', (e) => { e.preventDefault(); const i = z.querySelector('input'); i.files = e.dataTransfer.files; i.onchange(); });
+</script>
+<%- include('partials/footer') %>

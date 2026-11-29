@@ -7,7 +7,7 @@ const API_URL = (process.env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com') 
 const MODEL = process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5';
 
 const SOCIETES = { LMF: 'LMF', SAN: 'Simple and New', BMG: 'BMG', SCI: 'SCI E NIZARD' };
-const PAIEMENTS = ['CB CIC', 'AMEX', 'Avance CC', 'Virement / prélèvement CIC', 'Autre'];
+const PAIEMENTS = ['CB CIC', 'AMEX', 'Avance CC', 'Virement / prélèvement CIC', 'Note de frais', 'Autre'];
 
 function prompt(categories) {
   return `Cette image (ou page PDF) contient une ou plusieurs factures d'achat ou tickets de caisse français.
@@ -289,4 +289,45 @@ ${fournisseurs.map((f, i) => `${i}. ${f.nom} — ${f.mois} mois${f.solde !== nul
   }));
 }
 
-module.exports = { extrairePages, regrouperPages, normaliserFournisseurs, classerFournisseurs, analyser, classer, extraireLignes, decouperPdf, PAIEMENTS, SOCIETES };
+// ---------- Notes de frais (PDF, photo ou Excel) ----------
+const EXCEL = /spreadsheetml|ms-excel|\.xlsx?$/i;
+// Excel → texte (une ligne par rangée, cellules séparées par « ; »), pour la lecture et l'aperçu.
+async function excelEnTexte(buffer) {
+  const ExcelJS = require('exceljs');
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(buffer);
+  const out = [];
+  wb.eachSheet((ws) => {
+    out.push(`# Feuille ${ws.name}`);
+    ws.eachRow((row) => {
+      const vals = row.values.slice(1).map((v) => {
+        if (v === null || v === undefined) return '';
+        if (v instanceof Date) return v.toISOString().slice(0, 10);
+        if (typeof v === 'object') return v.result ?? v.text ?? (v.richText ? v.richText.map((t) => t.text).join('') : '');
+        return v;
+      });
+      if (vals.some((x) => String(x).trim() !== '')) out.push(vals.join(' ; '));
+    });
+  });
+  return out.join('\n');
+}
+const PROMPT_NDF = `Ce document est une NOTE DE FRAIS (dépenses avancées par une personne, à lui rembourser). Réponds UNIQUEMENT en JSON :
+{
+  "beneficiaire": string|null,      // personne à rembourser
+  "societe": "LMF"|"SAN"|"BMG"|"SCI"|null, // société qui rembourse (Le Masque Français = LMF, Simple and New = SAN)
+  "date": "AAAA-MM-JJ"|null,        // date de la note (ou fin de période)
+  "periode": string|null,           // période couverte telle qu'écrite (ex. "février 2026")
+  "montant_total": number|null,     // total à rembourser
+  "lignes": [ { "date": "AAAA-MM-JJ"|null, "fournisseur": string|null, "libelle": string|null, "montant": number|null } ]
+}`;
+async function lireNoteFrais(buffer, mimetype, nom) {
+  const block = EXCEL.test(mimetype || '') || EXCEL.test(nom || '')
+    ? { type: 'document', source: { type: 'text', media_type: 'text/plain', data: (await excelEnTexte(buffer)).slice(0, 100000) } }
+    : await toContentBlock(buffer, mimetype);
+  const r = await appel(block, PROMPT_NDF, 4096);
+  r.lignes = Array.isArray(r.lignes) ? r.lignes.filter((l) => l && l.montant) : [];
+  r.societe_nom = r.societe ? SOCIETES[r.societe] || null : null;
+  return r;
+}
+
+module.exports = { lireNoteFrais, excelEnTexte, EXCEL, extrairePages, regrouperPages, normaliserFournisseurs, classerFournisseurs, analyser, classer, extraireLignes, decouperPdf, PAIEMENTS, SOCIETES };

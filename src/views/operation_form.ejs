@@ -61,6 +61,7 @@
   <% if (doublons.length) { %>
     <div class="flash err" id="alerteDoublon"><strong>Déjà enregistré ?</strong> <%= doublons.length > 1 ? 'Des opérations ont' : 'Une opération a' %> le même montant et la même date — comparez ci-dessous et choisissez.</div>
   <% } %>
+  <% if (op.note_frais_id) { %><p class="flash">Facture couverte par la <a href="/notes-frais/<%= op.note_frais_id %>">note de frais n° <%= op.note_frais_id %><%= op.ndf_benef ? ' (' + op.ndf_benef + ')' : '' %></a><%= op.ndf_payee ? ' — remboursée' : ' — pas encore remboursée' %>.</p><% } %>
   <% const factureRecu = typeof locals.factureRecu !== 'undefined' ? locals.factureRecu : null; %>
   <% const TYPES = { facture: 'Facture', ticket: 'Ticket de caisse', facturette: 'Facturette carte bancaire', recu: 'Reçu de paiement', confirmation: 'Confirmation de commande / devis' }; %>
   <% if (depot && depot.resultat && depot.resultat.type_document === 'confirmation') { %>
@@ -235,16 +236,16 @@
       document.querySelectorAll('.seg-pay').forEach((lab) => {
         const i = lab.querySelector('input'), sp = lab.querySelector('span');
         if (!i.value) return;
-        const ok = !dispo || dispo.includes(i.value) || i.checked;
+        const ok = !dispo || dispo.includes(i.value) || i.checked || ['Note de frais', 'Autre'].includes(i.value);
         lab.hidden = !ok; i.disabled = !ok;
-        sp.textContent = nom && !['Avance CC', 'Autre'].includes(i.value) ? `${i.value} ${COURT[nom] || nom}` : i.value;
+        sp.textContent = nom && !['Avance CC', 'Autre', 'Note de frais'].includes(i.value) ? `${i.value} ${COURT[nom] || nom}` : i.value;
       });
       document.querySelectorAll('select[name="reg_paiement[]"]').forEach((sel) => {
         [...sel.options].forEach((o) => {
           if (!o.value) return;
           const ok = !dispo || dispo.includes(o.value) || o.selected;
           o.hidden = !ok; o.disabled = !ok;
-          o.textContent = nom && !['Avance CC', 'Autre'].includes(o.value) ? `${o.value} ${COURT[nom] || nom}` : o.value;
+          o.textContent = nom && !['Avance CC', 'Autre', 'Note de frais'].includes(o.value) ? `${o.value} ${COURT[nom] || nom}` : o.value;
         });
       });
     }

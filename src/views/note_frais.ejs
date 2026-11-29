@@ -1,0 +1,79 @@
+<%- include('partials/header') %>
+<p class="retour"><a href="/notes-frais">← Notes de frais</a></p>
+<% const montant = Math.abs(Number(n.montant || 0)); const total = factures.reduce((t, o) => t + Number(o.montant_ttc), 0); const ecart = montant - total; %>
+<div class="split">
+  <div class="card apercu">
+    <% if (excel) { %>
+      <p class="muted"><small>Fichier Excel — <a href="/notes-frais/<%= n.id %>/fichier"><%= n.nom %> ⬇</a></small></p>
+      <div class="table-wrap ndf-excel"><table><% excel.forEach(r => { %><tr><% r.forEach(c => { %><td><%= c %></td><% }) %></tr><% }) %></table></div>
+    <% } else if (/pdf/.test(n.mimetype || '')) { %><iframe src="/notes-frais/<%= n.id %>/fichier#view=FitH" title="<%= n.nom %>"></iframe>
+    <% } else if (n.nom) { %><a href="/notes-frais/<%= n.id %>/fichier" target="_blank"><img src="/notes-frais/<%= n.id %>/fichier" alt="<%= n.nom %>"></a><% } %>
+  </div>
+  <div class="card">
+    <h1>Note de frais n° <%= n.id %></h1>
+    <form method="post" action="/notes-frais/<%= n.id %>" class="grid">
+      <label>Bénéficiaire<input name="beneficiaire" value="<%= n.beneficiaire || '' %>" placeholder="ex. Leon Taing"></label>
+      <label>Société
+        <select name="entite_id" class="<%= n.entite_id ? '' : 'a-determiner-champ' %>"><option value="">—</option>
+          <% entites.forEach(e => { %><option value="<%= e.id %>" <%= n.entite_id === e.id ? 'selected' : '' %>><%= e.nom %></option><% }) %></select></label>
+      <label>Date<input type="date" name="date" value="<%= n.date ? new Date(n.date.getTime() - n.date.getTimezoneOffset() * 60000).toISOString().slice(0, 10) : '' %>"></label>
+      <label>Période<input name="periode" value="<%= n.periode || '' %>" placeholder="ex. février 2026"></label>
+      <label>Montant à rembourser (€)<input name="montant" value="<%= n.montant !== null ? String(n.montant).replace('.', ',') : '' %>" inputmode="decimal"></label>
+      <label class="wide">Notes<textarea name="notes" rows="2"><%= n.notes || '' %></textarea></label>
+      <div class="wide"><button>Enregistrer</button></div>
+    </form>
+
+    <fieldset class="bloc"><legend>1. Remboursement (relevé bancaire)</legend>
+      <% if (n.ligne_id) { %>
+        <p class="pos">✓ Virement du <%= n.ligne_date.toLocaleDateString('fr-FR') %> — <%= n.ligne_libelle %> — <%= fmt(n.ligne_montant) %> €</p>
+        <% if (Math.abs(Math.abs(Number(n.ligne_montant)) - montant) >= 0.01) { %><p class="warn">⚠ Le virement (<%= fmt(Math.abs(n.ligne_montant)) %> €) ne correspond pas au montant de la note (<%= fmt(montant) %> €).</p><% } %>
+        <form method="post" action="/notes-frais/<%= n.id %>/paiement/defaire" class="inline"><button class="lien">défaire</button></form>
+      <% } else if (virements.length) { %>
+        <form method="post" action="/notes-frais/<%= n.id %>/paiement" class="inline">
+          <select name="ligne_id"><% virements.forEach(l => { %><option value="<%= l.id %>"><%= Math.abs(Math.abs(Number(l.montant)) - montant) < 0.01 ? '✓ ' : '' %><%= l.date_op.toLocaleDateString('fr-FR') %> · <%= l.libelle.slice(0, 60) %> · <%= fmt(l.montant) %> € (<%= l.banque %> …<%= l.numero || '?' %>)</option><% }) %></select>
+          <button class="secondary">Associer</button>
+        </form>
+        <p class="muted"><small>✓ = même montant que la note.</small></p>
+      <% } else { %><p class="muted">Aucun virement correspondant sur les relevés chargés.</p><% } %>
+    </fieldset>
+
+    <fieldset class="bloc"><legend>2. Factures couvertes par la note</legend>
+      <% if (factures.length) { %>
+      <table>
+        <thead><tr><th>N°</th><th>Date</th><th>Tiers</th><th class="r">Montant</th><th></th></tr></thead>
+        <tbody><% factures.forEach(o => { %>
+          <tr><td><a href="/operations/<%= o.id %>/edit"><%= o.id %></a></td><td><%= o.date_op.toLocaleDateString('fr-FR') %></td><td><%= o.tiers || o.libelle %><% if (o.justif_nom) { %> <a href="/operations/<%= o.id %>/justificatif" target="_blank">📎</a><% } %></td>
+            <td class="r"><%= fmt(o.montant_ttc) %></td>
+            <td><form method="post" action="/notes-frais/<%= n.id %>/factures/<%= o.id %>/retirer" class="inline"><button class="lien">retirer</button></form></td></tr>
+        <% }) %></tbody>
+      </table>
+      <% } %>
+      <p class="<%= factures.length && Math.abs(ecart) < 0.01 ? 'pos' : 'warn' %>"><strong>Total des factures : <%= fmt(total) %> €</strong> sur <%= fmt(montant) %> € <%= Math.abs(ecart) < 0.01 ? '✓ complet' : '— reste ' + fmt(ecart) + ' €' %></p>
+
+      <% if (lues.length) { %>
+        <p class="muted"><small>Lignes lues dans la note : <%= lues.map(x => `${x.fournisseur || x.libelle || '?'} ${fmt(x.montant)} €${x.op ? ' (facture n° ' + x.op.id + ' trouvée)' : ''}`).join(' · ') %></small></p>
+      <% } %>
+      <% if (candidates.length) { %>
+      <details <%= factures.length ? '' : 'open' %>><summary><strong>Rattacher des factures</strong> <span class="muted">(dépenses non rapprochées, payées « Autre » ou inconnu)</span></summary>
+        <form method="post" action="/notes-frais/<%= n.id %>/factures">
+          <input type="search" id="rechFact" placeholder="Filtrer (fournisseur, montant…)" class="rech-lignes" aria-label="Filtrer les factures">
+          <table id="tableFact">
+            <tbody><% candidates.forEach(o => { %>
+              <tr><td><input type="checkbox" name="op" value="<%= o.id %>" <%= preselect.has(o.id) ? 'checked' : '' %> aria-label="Rattacher l'opération <%= o.id %>"></td>
+                <td class="muted"><%= o.id %></td><td><%= o.date_op.toLocaleDateString('fr-FR') %></td><td><%= o.tiers || o.libelle %> <small class="muted"><%= o.entite || '' %></small></td><td class="r"><%= fmt(o.montant_ttc) %></td></tr>
+            <% }) %></tbody>
+          </table>
+          <button class="secondary">Rattacher les factures cochées</button>
+        </form>
+      </details>
+      <% } %>
+    </fieldset>
+
+    <form method="post" action="/notes-frais/<%= n.id %>/supprimer" onsubmit="return confirm('Supprimer cette note de frais ? Les factures et le virement sont conservés, sans lien.')"><button class="lien">Supprimer la note</button></form>
+  </div>
+</div>
+<script>
+  const rf = document.getElementById('rechFact');
+  if (rf) rf.addEventListener('input', () => { const q = rf.value.toLowerCase().replace(/\s/g, ''); document.querySelectorAll('#tableFact tr').forEach((tr) => { tr.hidden = q && !tr.innerText.toLowerCase().replace(/\s/g, '').includes(q); }); });
+</script>
+<%- include('partials/footer') %>

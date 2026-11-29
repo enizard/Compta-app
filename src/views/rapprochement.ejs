@@ -94,13 +94,17 @@
   <tbody>
   <% lignes.forEach(l => { %>
     <tr class="<%= l.ignoree ? 'muted' : '' %>">
-      <td><% if (!l.operation_id && !l.total_carte && !l.ignoree) { %><input type="checkbox" class="chk" name="ligne" value="<%= l.id %>" form="fcreer"><% } %></td>
+      <td><% if (!l.operation_id && !l.note_frais_id && !l.total_carte && !l.ignoree) { %><input type="checkbox" class="chk" name="ligne" value="<%= l.id %>" form="fcreer"><% } %></td>
       <td><%= l.date_op.toLocaleDateString('fr-FR') %></td>
       <% if (compte.tous) { %><td class="nowrap"><%= l.compte_lib %></td><% } %>
       <td><%= l.libelle %><% if (l.categorie && !l.operation_id) { %> <small class="muted">· <%= l.categorie %></small><% } %></td>
       <td class="r <%= Number(l.montant) < 0 ? 'neg' : 'pos' %>"><%= fmt(l.montant) %></td>
       <td>
-        <% if (l.operation_id) { %>
+        <% if (l.note_frais_id) { %>
+          <span class="pos">✓</span> <a href="/notes-frais/<%= l.note_frais_id %>">Note de frais n° <%= l.note_frais_id %><%= l.ndf_benef ? ' — ' + l.ndf_benef : '' %></a>
+          <% if (l.ndf_montant !== null) { %><small class="muted">(<%= fmt(l.ndf_montant) %> €)</small><% } %>
+          <form method="post" action="/notes-frais/<%= l.note_frais_id %>/paiement/defaire" class="inline"><input type="hidden" name="retour" value="releves"><button class="link">défaire</button></form>
+        <% } else if (l.operation_id) { %>
           <span class="pos">✓</span> <a href="/operations/<%= l.operation_id %>/edit"><%= l.op_tiers || l.op_libelle %></a>
           <small class="muted">(<%= l.op_date.toLocaleDateString('fr-FR') %><%= l.op_justif ? ', 📎' : '' %>)</small>
           <form method="post" action="/lignes/<%= l.id %>/defaire" class="inline"><button class="link">défaire</button></form>
@@ -132,6 +136,14 @@
               <% if (l.suggestions.some(o => o.ecarts.length)) { %><button class="secondary" name="corriger" value="1" title="Associer et corriger société / paiement selon le relevé">Associer et corriger</button><% } %>
             </form>
           <% } else { %><span class="muted">Aucun ticket correspondant</span><% } %>
+          <% if (l.notesCands && l.notesCands.length) { %>
+            <form method="post" class="inline" onsubmit="this.action = '/notes-frais/' + this.note.value + '/paiement'">
+              <input type="hidden" name="ligne_id" value="<%= l.id %>"><input type="hidden" name="retour" value="releves">
+              <select name="note"><% l.notesCands.forEach(n => { %><option value="<%= n.id %>">Note de frais n° <%= n.id %> · <%= n.beneficiaire || '?' %> · <%= n.montant !== null ? fmt(n.montant) + ' €' : '' %></option><% }) %></select>
+              <button class="secondary">Rembourse cette note</button>
+            </form>
+          <% } %>
+          · <a href="/notes-frais">Note de frais…</a>
           · <a href="/operations/new?ligne=<%= l.id %>">Créer l'écriture</a>
           · <form method="post" action="/lignes/<%= l.id %>/ignorer" class="inline"><button class="link">ignorer</button></form>
         <% } %>

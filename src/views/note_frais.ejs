@@ -56,7 +56,8 @@
         <% lues.forEach(x => { %>
           <div class="ndf-ligne">
             <div><strong><%= x.fournisseur || x.libelle || 'Dépense' %></strong> — <%= fmt(x.montant) %> €<%= x.date ? ' · ' + x.date.split('-').reverse().join('/') : '' %></div>
-            <% if (!x.ops.length) { %><div class="muted"><small>Aucune facture de ce montant enregistrée : déposez-la dans Achats, ou c'est une dépense sans facture.</small></div><% } %>
+            <% if (x.lie) { %><div class="pos"><small>✓ Rapprochée avec la facture n° <a href="/operations/<%= x.lie.id %>/edit"><%= x.lie.id %></a> — <%= x.lie.tiers || x.lie.libelle %></small></div>
+            <% } else if (!x.ops.length) { %><div class="muted"><small>Aucune facture de ce montant enregistrée : déposez-la dans Achats, ou c'est une dépense sans facture.</small></div><% } %>
             <% x.ops.forEach((o, i) => { %>
               <label class="ndf-cand"><input type="checkbox" name="op" value="<%= o.id %>" <%= preselect.has(o.id) ? 'checked' : '' %>>
                 n° <%= o.id %> · <%= o.date_op.toLocaleDateString('fr-FR') %> · <%= o.tiers || o.libelle %> · <%= fmt(o.montant_ttc) %> € <small class="muted">(<%= o.entite || 'société ?' %><%= o.paiement ? ', ' + o.paiement : '' %>)</small>

@@ -1330,8 +1330,12 @@ app.get('/notes-frais/:id', requireAuth, async (req, res) => {
   // Lignes lues dans la note : pour chacune, les factures du même montant (toutes sociétés, ±60 jours),
   // le même fournisseur en premier ; la meilleure est cochée d'avance.
   const lues = [];
+  const utilisees = new Set();
   for (const x of n.lignes || []) {
     const m = Math.abs(Number(x.montant || 0));
+    // Ligne déjà couverte par une facture rattachée (même montant) : affichée comme rapprochée.
+    const lie = factures.find((o) => !utilisees.has(o.id) && Math.abs(Number(o.montant_ttc) - m) < 0.01);
+    if (lie) { utilisees.add(lie.id); lues.push({ ...x, lie, ops: [] }); continue; }
     const ref = x.date || (n.date ? n.date.toISOString().slice(0, 10) : null);
     const { rows: ops } = m ? await pool.query(`${OPS_SELECT}
       WHERE o.type = 'depense' AND o.note_frais_id IS NULL AND NOT EXISTS (SELECT 1 FROM lignes x WHERE x.operation_id = o.id)

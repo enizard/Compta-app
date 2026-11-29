@@ -366,3 +366,5 @@ table.triable th[data-tri="desc"]::after { content: ' ▼'; opacity: .9; }
 .ndf-cand { display: block; margin: 4px 0 0 4px; font-size: 13px; }
 .ndf-cand { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .ndf-cand input[type=checkbox] { width: auto; margin: 0; flex: 0 0 auto; }
+.lien-dossier { display: block; font-size: 13px; color: #5b6170; margin: 6px 0 0; cursor: pointer; text-align: center; }
+.lien-dossier .lien { color: #b54708; text-decoration: underline; }

@@ -8,6 +8,7 @@
     <span class="muted">ou cliquez pour choisir des fichiers / prendre une photo</span>
     <input type="file" name="fichier" id="fichier" accept="application/pdf,image/*,.xlsx,.xls" multiple hidden>
   </label>
+  <label class="lien-dossier">ou <span class="lien">choisir un dossier entier</span> (sous-dossiers compris)<input type="file" id="dossier" webkitdirectory multiple hidden></label>
 </form>
 <div id="msgDepot"></div>
 <%- include('partials/releves_a_chercher') %>
@@ -257,6 +258,7 @@
   input.addEventListener('change', () => envoyer(input.files));
   ['dragenter', 'dragover'].forEach((e) => zone.addEventListener(e, (ev) => { ev.preventDefault(); zone.classList.add('over'); }));
   ['dragleave', 'drop'].forEach((e) => zone.addEventListener(e, (ev) => { ev.preventDefault(); zone.classList.remove('over'); }));
-  zone.addEventListener('drop', (ev) => envoyer(ev.dataTransfer.files));
+  zone.addEventListener('drop', async (ev) => envoyer(await fichiersDepot(ev.dataTransfer)));
+  document.getElementById('dossier').addEventListener('change', (ev) => { const fs = fichiersDossier(ev.target); ev.target.value = ''; if (fs.length) envoyerGroupe(fs); });
 </script>
 <%- include('partials/footer') %>

@@ -38,5 +38,27 @@
     if (box.childElementCount) box.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
 </script>
+<script>
+  // Dépôt d'un dossier (avec tous ses sous-dossiers) : on récupère tous les PDF, images et fichiers Excel.
+  const EXT_DEPOT = /\.(pdf|jpe?g|png|gif|webp|heic|heif|tiff?|xlsx|xls)$/i;
+  async function fichiersDepot(dt) {
+    const items = dt && dt.items ? [...dt.items].map((i) => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean) : [];
+    if (!items.some((e) => e.isDirectory)) return [...(dt ? dt.files : [])];
+    const out = [];
+    const lireDossier = (dir) => new Promise((ok) => {
+      const r = dir.createReader(), tous = [];
+      const lot = () => r.readEntries((es) => { if (!es.length) return ok(tous); tous.push(...es); lot(); }, () => ok(tous));
+      lot();
+    });
+    const parcourir = async (e) => {
+      if (e.isFile) { if (EXT_DEPOT.test(e.name) && !e.name.startsWith('.')) out.push(await new Promise((ok) => e.file(ok, () => ok(null)))); }
+      else if (e.isDirectory) for (const x of await lireDossier(e)) await parcourir(x);
+    };
+    for (const e of items) await parcourir(e);
+    return out.filter(Boolean);
+  }
+  // Bouton « Choisir un dossier » : même filtre sur les fichiers du dossier choisi.
+  function fichiersDossier(input) { return [...input.files].filter((f) => EXT_DEPOT.test(f.name) && !f.name.startsWith('.')); }
+</script>
 </body>
 </html>

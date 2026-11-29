@@ -17,6 +17,7 @@
   <span class="muted">PDF ou photos, plusieurs à la fois : ils s'ajoutent à la file et sont lus l'un après l'autre.</span>
   <input type="file" id="fichier" accept="application/pdf,image/*,.xlsx,.xls" multiple hidden>
 </label>
+<label class="lien-dossier">ou <span class="lien">choisir un dossier entier</span> (sous-dossiers compris)<input type="file" id="dossier" webkitdirectory multiple hidden></label>
 <div id="msgDepot"></div>
 
 <div class="dep-corps">
@@ -90,7 +91,8 @@
   input.addEventListener('change', () => envoyer([...input.files]));
   zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('over'); });
   zone.addEventListener('dragleave', () => zone.classList.remove('over'));
-  zone.addEventListener('drop', (e) => { e.preventDefault(); zone.classList.remove('over'); envoyer([...e.dataTransfer.files]); });
+  zone.addEventListener('drop', async (e) => { e.preventDefault(); zone.classList.remove('over'); envoyer(await fichiersDepot(e.dataTransfer)); });
+  document.getElementById('dossier').addEventListener('change', (ev) => { const fs = fichiersDossier(ev.target); ev.target.value = ''; envoyer(fs); });
   async function envoyer(files) {
     if (!files.length) return;
     const msgs = [], deja = [];

@@ -50,7 +50,7 @@
 <% } %>
 <div class="card">
   <% const position = typeof locals.position !== 'undefined' ? locals.position : null; %>
-  <h1><%= op.id ? 'Modifier l\'opération' : (depot ? 'Vérifier et enregistrer' : 'Nouvelle opération') %></h1>
+  <h1><%= op.id ? 'Opération n° ' + op.id : (depot ? 'Vérifier et enregistrer' : 'Nouvelle opération') %></h1>
   <% if (position && position.total > 1) { %>
     <p class="muted">Ticket <%= position.rang %> sur <%= position.total %> — page <%= depot.page %> du scan — <%= position.restants %> restant(s) à valider · <a href="/lot/<%= depot.lot_id %>?liste=1">voir la liste</a></p>
   <% } %>

@@ -127,7 +127,8 @@ function buildFilters(q) {
   else if (q.rappro === 'non') where.push(`NOT ${rappro} AND COALESCE(o.paiement, '') NOT LIKE 'Avance CC%'`);
   else if (q.rappro === 'cc') where.push(`NOT ${rappro} AND o.paiement LIKE 'Avance CC%'`);
   if (q.conformite === 'a_completer') where.push(SQL_A_COMPLETER);
-  if (q.q) { params.push(`%${q.q}%`); where.push(`(o.libelle ILIKE $${params.length} OR o.tiers ILIKE $${params.length} OR o.numero_facture ILIKE $${params.length})`); }
+  if (q.q) { params.push(`%${q.q}%`); where.push(`(o.libelle ILIKE $${params.length} OR o.tiers ILIKE $${params.length} OR o.numero_facture ILIKE $${params.length}
+    OR o.id::text = regexp_replace($${params.length}, '[^0-9]', '', 'g'))`); }
   return { sql: where.length ? 'WHERE ' + where.join(' AND ') : '', params };
 }
 

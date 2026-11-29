@@ -96,10 +96,11 @@
 </div>
 
 <table id="tableAchats" class="triable">
-  <thead><tr><th>Date</th><th>Société</th><th>Libellé</th><th>Tiers</th><th>Catégorie</th><th>Paiement</th><th>Règlement</th><th>Rapprochement</th><th class="r">Montant TTC</th><th class="r">TVA</th><th>Justif.</th><th>Origine</th></tr></thead>
+  <thead><tr><th>N°</th><th>Date</th><th>Société</th><th>Libellé</th><th>Tiers</th><th>Catégorie</th><th>Paiement</th><th>Règlement</th><th>Rapprochement</th><th class="r">Montant TTC</th><th class="r">TVA</th><th>Justif.</th><th>Origine</th></tr></thead>
   <tbody>
   <% ops.forEach(o => { %>
     <tr class="cliquable" data-href="/operations/<%= o.id %>/edit">
+      <td class="muted nowrap"><%= o.id %></td>
       <td><%= o.date_op.toLocaleDateString('fr-FR') %></td>
       <td><%= o.entite || '' %><% if (!o.entite) { %><span class="a-determiner">⚠ Société à déterminer</span><% } %></td>
       <td><%= o.libelle %><% if (o.livraison && o.livraison !== 'Livré') { %> <span class="badge warn"><%= o.livraison %></span><% } %></td>
@@ -127,7 +128,7 @@
       <td class="origine" title="<%= OR[1] %>"><small><%= OR[0] %></small></td>
     </tr>
   <% }) %>
-  <% if (!ops.length) { %><tr><td colspan="12" class="muted center">Aucune opération.</td></tr><% } %>
+  <% if (!ops.length) { %><tr><td colspan="13" class="muted center">Aucune opération.</td></tr><% } %>
   </tbody>
 </table>
 <script>
@@ -148,7 +149,7 @@
       th.addEventListener('click', () => {
         const asc = th.dataset.tri !== 'asc';
         // Dernier tri gardé en mémoire dans ce navigateur.
-        try { localStorage.setItem('triAchats', JSON.stringify({ i, sens: asc ? 'asc' : 'desc' })); } catch (e) {}
+        try { localStorage.setItem('triAchats2', JSON.stringify({ i, sens: asc ? 'asc' : 'desc' })); } catch (e) {}
         [...t.tHead.rows[0].cells].forEach((c) => { delete c.dataset.tri; });
         th.dataset.tri = asc ? 'asc' : 'desc';
         const lignes = [...corps.rows].filter((r) => r.cells.length > 1);
@@ -159,7 +160,7 @@
       });
     });
     try {
-      const m = JSON.parse(localStorage.getItem('triAchats') || 'null');
+      const m = JSON.parse(localStorage.getItem('triAchats2') || 'null');
       if (m && ths[m.i]) { ths[m.i].click(); if (m.sens === 'desc') ths[m.i].click(); }
     } catch (e) {}
   })();

@@ -855,8 +855,9 @@ app.get('/depot/:id', requireAuth, async (req, res) => {
   const op = {
     date_op: r.date || new Date().toISOString().slice(0, 10),
     type: vente ? 'recette' : 'depense',
-    // Ticket de caisse, facturette ou reçu : payé sur place, à la date du document.
-    reglement: vente ? 'Non réglé' : ['recu', 'facturette', 'ticket'].includes(r.type_document) ? 'Réglé' : undefined,
+    // Dépense à valider : « Réglé » par défaut (ticket payé sur place à la date du document ; facture classique
+    // par virement), à confirmer par l'utilisateur.
+    reglement: vente ? 'Non réglé' : 'Réglé',
     date_paiement: !vente && ['recu', 'facturette', 'ticket'].includes(r.type_document) ? r.date : undefined,
     livraison: !vente && r.type_document === 'ticket' ? 'Livré' : undefined,
     entite_id: ent ? ent.id : null,
@@ -865,7 +866,7 @@ app.get('/depot/:id', requireAuth, async (req, res) => {
     tiers: r.fournisseur || '',
     montant_ttc: r.montant_ttc,
     tva: r.tva,
-    paiement: (await releves.paiementDepuisDocument(r)) || '',
+    paiement: (await releves.paiementDepuisDocument(r)) || (!vente && !['recu', 'facturette', 'ticket'].includes(r.type_document) ? 'Virement / prélèvement CIC' : ''),
     carte: r.carte || '',
     notes: r.mentions_manuscrites ? `Manuscrit : ${r.mentions_manuscrites}` : '',
     invites: r.invites || '',

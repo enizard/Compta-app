@@ -95,7 +95,7 @@
   <div><span>Opérations</span><strong><%= ops.length %></strong></div>
 </div>
 
-<table>
+<table id="tableAchats" class="triable">
   <thead><tr><th>Date</th><th>Société</th><th>Libellé</th><th>Tiers</th><th>Catégorie</th><th>Paiement</th><th>Règlement</th><th>Rapprochement</th><th class="r">Montant TTC</th><th class="r">TVA</th><th>Justif.</th><th>Origine</th></tr></thead>
   <tbody>
   <% ops.forEach(o => { %>
@@ -131,6 +131,31 @@
   </tbody>
 </table>
 <script>
+  // Tri par clic sur un titre de colonne (2e clic : ordre inverse). Dates jj/mm/aaaa et montants reconnus.
+  (function () {
+    const t = document.getElementById('tableAchats'), corps = t.tBodies[0];
+    const val = (td) => {
+      const x = (td ? td.innerText : '').trim();
+      const d = x.match(/^(\d{2})\/(\d{2})\/(\d{4})/); if (d) return Number(d[3] + d[2] + d[1]);
+      // Montants : triés par leur valeur, sans tenir compte du signe (dépense / recette).
+      const n = x.replace(/[\s\u00a0€+−-]/g, '').replace(',', '.');
+      if (/^\d+(\.\d+)?$/.test(n)) return Number(n);
+      return x.toLowerCase();
+    };
+    [...t.tHead.rows[0].cells].forEach((th, i) => {
+      th.classList.add('tri'); th.title = 'Trier';
+      th.addEventListener('click', () => {
+        const asc = th.dataset.tri !== 'asc';
+        [...t.tHead.rows[0].cells].forEach((c) => { delete c.dataset.tri; });
+        th.dataset.tri = asc ? 'asc' : 'desc';
+        const lignes = [...corps.rows].filter((r) => r.cells.length > 1);
+        lignes.sort((a, b) => { const x = val(a.cells[i]), y = val(b.cells[i]);
+          const c = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'fr', { numeric: true });
+          return asc ? c : -c; });
+        lignes.forEach((r) => corps.append(r));
+      });
+    });
+  })();
   // Ligne cliquable : ouvre la fiche (sauf clic sur un lien ou un bouton de la ligne).
   document.querySelectorAll('tr.cliquable').forEach((tr) => tr.addEventListener('click', (e) => {
     if (e.target.closest('a, button, input, select, form')) return;

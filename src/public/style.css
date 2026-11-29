@@ -348,3 +348,8 @@ button.lien { background: none; border: 0; padding: 0; color: #b54708; text-deco
 .comparer-choix button { width: 100%; min-height: 56px; display: flex; flex-direction: column; align-items: center; gap: 2px; font-weight: 600; }
 .comparer-choix button small { font-weight: 400; opacity: .8; }
 @media (max-width: 600px) { .comparer-docs iframe, .comparer-docs img { height: 380px; } }
+table.triable th.tri { cursor: pointer; user-select: none; white-space: nowrap; }
+table.triable th.tri:hover { color: #9a3f07; }
+table.triable th.tri::after { content: ' ↕'; opacity: .35; font-size: .85em; }
+table.triable th[data-tri="asc"]::after { content: ' ▲'; opacity: .9; }
+table.triable th[data-tri="desc"]::after { content: ' ▼'; opacity: .9; }

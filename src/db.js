@@ -206,6 +206,7 @@ async function init() {
     ALTER TABLE operations ADD COLUMN IF NOT EXISTS objet TEXT;
     ALTER TABLE operations ADD COLUMN IF NOT EXISTS doc_a_invites BOOLEAN;
     ALTER TABLE operations ADD COLUMN IF NOT EXISTS type_document TEXT;
+    ALTER TABLE operations ADD COLUMN IF NOT EXISTS reglement_saisi BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE fournisseurs ADD COLUMN IF NOT EXISTS encaissement_auto BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE operations ADD COLUMN IF NOT EXISTS fournisseur_id INTEGER REFERENCES fournisseurs(id) ON DELETE SET NULL;
     CREATE TABLE IF NOT EXISTS reglements (

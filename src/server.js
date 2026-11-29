@@ -134,7 +134,7 @@ function buildFilters(q) {
 
 const OPS_SELECT = `
   SELECT o.id, o.date_op, o.type, o.libelle, o.tiers, o.montant_ttc, o.tva, o.notes,
-         o.justif_nom, o.justif_type, o.recu_type, o.invites, o.objet, o.type_document, o.entite_id, o.categorie_id, o.paiement, o.carte, o.livraison, o.reglement, o.montant_debite, o.numero_facture, to_char(o.date_paiement, 'YYYY-MM-DD') AS date_paiement, o.recu_nom,
+         o.justif_nom, o.justif_type, o.recu_type, o.invites, o.objet, o.type_document, o.reglement_saisi, o.entite_id, o.categorie_id, o.paiement, o.carte, o.livraison, o.reglement, o.montant_debite, o.numero_facture, to_char(o.date_paiement, 'YYYY-MM-DD') AS date_paiement, o.recu_nom,
          e.nom AS entite, c.nom AS categorie, u.nom AS auteur,
          EXISTS (SELECT 1 FROM lignes x WHERE x.operation_id = o.id) AS rapprochee,
          -- Origine de l'opération (affichée dans la liste avec son explication).
@@ -1114,7 +1114,7 @@ app.post('/operations', requireAuth, upload.single('justificatif'), async (req, 
       WHERE id=$15`,
       [v[0], v[1], v[2], v[3], v[4], v[5], v[7], v[8] || 'Justificatif déposé et rattaché à l\'opération du relevé', v[10], v[11], v[14],
         f.nom, f.type, f.data, provisoire, docSociete, docPaiement]);
-    await pool.query('UPDATE operations SET invites=$1, objet=$2, doc_a_invites=$3, type_document=$4 WHERE id=$5', [invites, objet, docInvites, typeDoc, provisoire]);
+    await pool.query('UPDATE operations SET invites=$1, objet=$2, doc_a_invites=$3, type_document=$4, reglement_saisi=TRUE WHERE id=$5', [invites, objet, docInvites, typeDoc, provisoire]);
     await tamponner(provisoire, libPaiement);
     if (v[2] === 'depense') await fournisseurs.lierOperation(provisoire, v[5]);
     flash(req, 'Justificatif rattaché à l\'opération déjà présente sur le relevé.');
@@ -1131,7 +1131,7 @@ app.post('/operations', requireAuth, upload.single('justificatif'), async (req, 
     [...v, f ? f.nom : null, f ? f.type : null, f ? f.data : null, req.session.user.id]);
   const opId = ins[0].id;
   await pool.query(`UPDATE operations SET doc_a_societe=$1, doc_a_paiement=$2, invites=$4, objet=$5, doc_a_invites=$6,
-      type_document=$7 WHERE id=$3`, [docSociete, docPaiement, opId, invites, objet, docInvites, typeDoc]);
+      type_document=$7, reglement_saisi=TRUE WHERE id=$3`, [docSociete, docPaiement, opId, invites, objet, docInvites, typeDoc]);
   await tamponner(opId, libPaiement);
   if (v[2] === 'depense') await fournisseurs.lierOperation(opId, v[5]);
   await apprendreCarte(v[10], v[9]);
@@ -1173,7 +1173,8 @@ app.get('/operations/:id/edit', requireAuth, async (req, res) => {
     const { rows: d } = await pool.query("SELECT resultat->>'type_document' AS t FROM depots WHERE operation_id=$1 AND resultat IS NOT NULL ORDER BY id DESC LIMIT 1", [op.id]);
     if (d[0] && d[0].t) { op.type_document = d[0].t; await pool.query('UPDATE operations SET type_document=$1 WHERE id=$2', [op.type_document, op.id]); }
   }
-  if (op.type === 'depense' && ['ticket', 'facturette', 'recu'].includes(op.type_document)) {
+  // Pas si le règlement a déjà été choisi à la main (« Je ne sais pas » compris).
+  if (op.type === 'depense' && ['ticket', 'facturette', 'recu'].includes(op.type_document) && !op.reglement_saisi) {
     if (!op.reglement) op.reglement = 'Réglé';
     if (!op.date_paiement && op.reglement === 'Réglé') op.date_paiement = op.date_op;
     if (!op.livraison && op.type_document === 'ticket') op.livraison = 'Livré';
@@ -1195,7 +1196,7 @@ app.post('/operations/:id', requireAuth, upload.single('justificatif'), async (r
     [(req.body.invites || '').trim() || null, (req.body.objet || '').trim() || null, req.params.id]);
   await pool.query(
     `UPDATE operations SET entite_id=$1, date_op=$2, type=$3, categorie_id=$4, libelle=$5, tiers=$6,
-       montant_ttc=$7, tva=$8, notes=$9, paiement=$10, carte=$11, livraison=$12, reglement=$13, montant_debite=$14, numero_facture=$15, date_paiement=$16, updated_at=NOW() WHERE id=$17`, [...v, req.params.id]);
+       montant_ttc=$7, tva=$8, notes=$9, paiement=$10, carte=$11, livraison=$12, reglement=$13, montant_debite=$14, numero_facture=$15, date_paiement=$16, reglement_saisi=TRUE, updated_at=NOW() WHERE id=$17`, [...v, req.params.id]);
   if (v[5] && v[2] === 'depense') await fournisseurs.lierOperation(req.params.id, v[5]);
   await apprendreCarte(v[10], v[9]);
   await enregistrerReglements(req.params.id, req.body, v[6]);

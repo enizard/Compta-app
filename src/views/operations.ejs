@@ -106,7 +106,7 @@
       <td><%= o.libelle %><% if (o.livraison && o.livraison !== 'Livré') { %> <span class="badge warn"><%= o.livraison %></span><% } %></td>
       <td><%= o.tiers || '' %></td>
       <td><%= o.categorie || '' %></td>
-      <% const reg = o.reglement || (o.rapprochee || o.date_paiement || o.paiement ? 'Réglé' : 'Non réglé'); %>
+      <% const reg = o.reglement || (o.rapprochee ? 'Réglé' : 'Je ne sais pas'); %>
       <td><%= libPaiement(o.paiement, o.entite) %><% if (!o.paiement && o.type === 'depense') { %><span class="muted">À déterminer</span><% } %></td>
       <td class="<%= reg === 'Réglé' ? 'pos' : reg === 'Non réglé' ? 'neg' : 'warn' %>"><%= reg === 'Réglé' ? '✓ Réglé' : reg === 'Non réglé' ? 'Non réglé' : reg %></td>
       <% const avanceCC = /^Avance CC/.test(o.paiement || ''); %>

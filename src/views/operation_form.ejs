@@ -4,6 +4,25 @@
 <% if (!depot) { %>
   <p class="retour"><a href="/operations" onclick="if (document.referrer.includes('/operations') && !document.referrer.includes('/edit')) { history.back(); return false; }">← Retour à la liste</a></p>
 <% } %>
+<% const dbls = depot && typeof locals.doublons !== 'undefined' ? locals.doublons : []; %>
+<% dbls.forEach(o => { %>
+  <section class="card comparer" id="comparer<%= o.id %>">
+    <h2>Même enregistrement ? Ce document et l'opération #<%= o.id %></h2>
+    <div class="comparer-docs">
+      <div><p class="muted"><strong>Nouveau document</strong> — <%= depot.nom %></p>
+        <% if (depot.mimetype === 'application/pdf') { %><iframe src="/depot/<%= depot.id %>/fichier#view=FitH" title="Nouveau document"></iframe><% } else { %><img src="/depot/<%= depot.id %>/fichier" alt="Nouveau document"><% } %></div>
+      <div><p class="muted"><strong>Déjà enregistré</strong> — <a href="/operations/<%= o.id %>/edit" target="_blank"><%= o.date_op.toLocaleDateString('fr-FR') %> · <%= o.tiers || o.libelle %> · <%= fmt(o.montant_ttc) %> € (<%= o.entite || 'société ?' %>)</a></p>
+        <% if (!o.justif_type) { %><p class="muted">Pas de justificatif sur cette opération.</p>
+        <% } else if (/pdf/.test(o.justif_type)) { %><iframe src="/operations/<%= o.id %>/justificatif#view=FitH" title="Document déjà enregistré"></iframe><% } else { %><img src="/operations/<%= o.id %>/justificatif" alt="Document déjà enregistré"><% } %></div>
+    </div>
+    <div class="comparer-choix">
+      <button type="button" class="secondary" onclick="document.getElementById('comparer<%= o.id %>').hidden = true; const a = document.getElementById('alerteDoublon'); if (a && !document.querySelector('.comparer:not([hidden])')) a.hidden = true;">Garder les deux<small>deux opérations séparées</small></button>
+      <form method="post" action="/depot/<%= depot.id %>/fusionner/<%= o.id %>" class="inline"><button class="secondary">Fusionner<small>un seul PDF dans l'opération #<%= o.id %></small></button></form>
+      <form method="post" action="/depot/<%= depot.id %>/remplacer/<%= o.id %>" class="inline"><button class="secondary">Garder le nouveau<small>remplace le justificatif de #<%= o.id %></small></button></form>
+      <form method="post" action="/depot/<%= depot.id %>/ignorer" class="inline"><button class="secondary">Garder l'existant<small>le nouveau document est ignoré</small></button></form>
+    </div>
+  </section>
+<% }) %>
 <div class="<%= depot || apercuOp ? 'split' : '' %>">
 <% if (apercuOp) { %>
   <div class="card apercu">
@@ -40,11 +59,7 @@
   <% } %>
   <% const doublons = typeof locals.doublons !== 'undefined' ? locals.doublons : []; %>
   <% if (doublons.length) { %>
-    <div class="flash err"><strong>Déjà mis ?</strong> Une opération identique existe déjà :
-      <% doublons.forEach(o => { %><br>· <a href="/operations/<%= o.id %>/edit" target="_blank"><%= o.date_op.toLocaleDateString('fr-FR') %> — <%= o.tiers || o.libelle %> — <%= fmt(o.montant_ttc) %> € (<%= o.entite %>)</a>
-        <% if (depot) { %> — <button type="submit" class="lien fort" form="remplacer<%= o.id %>">Garder ce document à la place</button><% } %><% }) %>
-      <br>Même document : « Ignorer ce ticket » en bas. Celui déjà enregistré n'est pas la facture (confirmation de commande, devis…) : « Garder ce document à la place ».</div>
-    <% if (depot) { doublons.forEach(o => { %><form id="remplacer<%= o.id %>" method="post" action="/depot/<%= depot.id %>/remplacer/<%= o.id %>" hidden></form><% }) } %>
+    <div class="flash err" id="alerteDoublon"><strong>Déjà enregistré ?</strong> <%= doublons.length > 1 ? 'Des opérations ont' : 'Une opération a' %> le même montant et la même date — comparez ci-dessous et choisissez.</div>
   <% } %>
   <% const factureRecu = typeof locals.factureRecu !== 'undefined' ? locals.factureRecu : null; %>
   <% const TYPES = { facture: 'Facture', ticket: 'Ticket de caisse', facturette: 'Facturette carte bancaire', recu: 'Reçu de paiement', confirmation: 'Confirmation de commande / devis' }; %>

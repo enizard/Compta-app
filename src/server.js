@@ -11,6 +11,8 @@ const REGLEMENTS = ['Réglé', 'Partiellement réglé', 'Non réglé'];
 const { analyser, classer, extraireLignes, decouperPdf, extrairePages, regrouperPages, PAIEMENTS } = require('./analyse');
 const releves = require('./releves');
 const { tamponner } = require('./tampon');
+const { PDFDocument } = require('pdf-lib');
+const sharp = require('sharp');
 const { conformite, estRepas, SQL_A_COMPLETER } = require('./conformite');
 const fournisseurs = require('./fournisseurs');
 const boite = require('./boite');
@@ -858,9 +860,9 @@ app.get('/depot/:id', requireAuth, async (req, res) => {
   let doublons = [];
   if (r.montant_ttc && r.date) {
     ({ rows: doublons } = await pool.query(
-      `SELECT o.id, o.date_op, o.tiers, o.libelle, o.montant_ttc, e.nom AS entite FROM operations o
+      `SELECT o.id, o.date_op, o.tiers, o.libelle, o.montant_ttc, o.justif_type, e.nom AS entite FROM operations o
        LEFT JOIN entites e ON e.id = o.entite_id
-       WHERE o.montant_ttc = $1 AND o.date_op = $2 ORDER BY o.id`, [r.montant_ttc, r.date]));
+       WHERE o.montant_ttc = $1 AND o.date_op = $2 AND o.id IS DISTINCT FROM $3 ORDER BY o.id`, [r.montant_ttc, r.date, d.operation_id || null]));
   }
   // Reçu de paiement : on propose de le rattacher à la facture déjà saisie.
   let factureRecu = null;
@@ -874,6 +876,34 @@ app.get('/depot/:id', requireAuth, async (req, res) => {
   }
   op.numero_facture = r.numero_facture || '';
   res.render('operation_form', { op, depot: d, position, doublons, factureRecu, entites, categories, moyens: await moyensParEntite() });
+});
+
+// Fusion : le document déposé est ajouté à la suite du justificatif de l'opération existante (un seul PDF).
+async function enPdf(buf, type) {
+  if (/pdf/.test(type || '')) return PDFDocument.load(buf, { ignoreEncryption: true });
+  const doc = await PDFDocument.create();
+  const jpg = await sharp(buf).rotate().jpeg({ quality: 88 }).toBuffer();
+  const img = await doc.embedJpg(jpg);
+  const page = doc.addPage([img.width, img.height]);
+  page.drawImage(img, { x: 0, y: 0, width: img.width, height: img.height });
+  return doc;
+}
+app.post('/depot/:id/fusionner/:op', requireAuth, async (req, res) => {
+  const { rows: d } = await pool.query('SELECT id, nom, mimetype, data FROM depots WHERE id=$1', [req.params.id]);
+  const { rows: o } = await pool.query('SELECT id, justif_nom, justif_type, COALESCE(justif_orig, justif_data) AS data FROM operations WHERE id=$1', [req.params.op]);
+  if (!d[0] || !o[0]) return res.redirect('/depots');
+  const sortie = await PDFDocument.create();
+  for (const [buf, type] of [[o[0].data, o[0].justif_type], [d[0].data, d[0].mimetype]].filter(([b]) => b)) {
+    const src = await enPdf(buf, type);
+    (await sortie.copyPages(src, src.getPageIndices())).forEach((pg) => sortie.addPage(pg));
+  }
+  const nom = `${(o[0].justif_nom || 'justificatif').replace(/\.[^.]+$/, '')} + ${d[0].nom.replace(/\.[^.]+$/, '')}.pdf`;
+  await pool.query(`UPDATE operations SET justif_nom=$1, justif_type='application/pdf', justif_data=$2, justif_orig=NULL, updated_at=NOW() WHERE id=$3`,
+    [nom, Buffer.from(await sortie.save()), o[0].id]);
+  await tamponner(o[0].id, libPaiement);
+  await pool.query("UPDATE depots SET statut='enregistre', operation_id=$2 WHERE id=$1", [d[0].id, o[0].id]);
+  flash(req, `« ${d[0].nom} » ajouté au justificatif de l'opération existante.`);
+  res.redirect(await prochainDepot(d[0].id));
 });
 
 app.post('/depot/:id/remplacer/:op', requireAuth, async (req, res) => {

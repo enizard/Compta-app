@@ -339,3 +339,12 @@ button.lien { background: none; border: 0; padding: 0; color: #b54708; text-deco
 .retour-deja { background: #fff4e0; border: 2px solid #e8a33d; border-radius: 12px; padding: 14px 18px; margin: 12px 0; }
 .retour-deja-tete { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; font-size: 16px; }
 .retour-deja ul { margin: 8px 0 0 18px; padding: 0; } .retour-deja li { margin: 4px 0; }
+.comparer { margin-bottom: 16px; border: 2px solid #e8a33d; }
+.comparer h2 { margin: 0 0 10px; font-size: 17px; }
+.comparer-docs { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
+.comparer-docs iframe, .comparer-docs img { width: 100%; height: 520px; border: 1px solid #e4e0d8; border-radius: 8px; background: #fff; object-fit: contain; }
+.comparer-choix { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-top: 14px; }
+.comparer-choix form { display: contents; }
+.comparer-choix button { width: 100%; min-height: 56px; display: flex; flex-direction: column; align-items: center; gap: 2px; font-weight: 600; }
+.comparer-choix button small { font-weight: 400; opacity: .8; }
+@media (max-width: 600px) { .comparer-docs iframe, .comparer-docs img { height: 380px; } }

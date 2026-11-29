@@ -1,6 +1,17 @@
 <%- include('partials/header') %>
 <h1>Administration</h1>
 
+<h2 id="hors">Hors de nos sociétés</h2>
+<p class="muted">Boutons « C'est pour … » de la validation : le document est envoyé à cette adresse puis retiré du logiciel. Videz une ligne pour la supprimer.</p>
+<form method="post" action="/admin/destinations" class="card">
+  <% destinations.forEach(d => { %>
+    <div class="grid"><input type="hidden" name="id" value="<%= d.id %>">
+      <label>Nom<input name="nom" value="<%= d.nom %>"></label><label>Email<input type="email" name="email" value="<%= d.email %>"></label></div>
+  <% }) %>
+  <div class="grid"><label>Ajouter<input name="nouveau_nom" placeholder="ex. SCI familiale"></label><label>Email<input type="email" name="nouveau_email"></label></div>
+  <button>Enregistrer</button>
+</form>
+
 <h2 id="societes">Sociétés</h2>
 <p class="muted">Exercice comptable et modèle des factures de ventes de chaque société. La numérotation des factures est propre à chaque société.</p>
 <% const MOIS = ['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre']; %>

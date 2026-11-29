@@ -104,12 +104,13 @@ async function countUsers() {
   return rows[0].n;
 }
 
+async function destinationsHors() { return (await pool.query('SELECT id, nom, email FROM destinations_hors ORDER BY ordre, id')).rows; }
 async function refs() {
   const [e, c] = await Promise.all([
     pool.query('SELECT * FROM entites ORDER BY nom'),
     pool.query('SELECT * FROM categories ORDER BY nom'),
   ]);
-  return { entites: e.rows, categories: c.rows, moyens: await moyensParEntite() };
+  return { entites: e.rows, categories: c.rows, moyens: await moyensParEntite(), destinations: await destinationsHors() };
 }
 
 function buildFilters(q) {
@@ -711,7 +712,8 @@ app.get('/depots', requireAuth, async (req, res) => {
         const pq = d.doublon ? `Doublon possible : même montant et même date que l'opération #${d.doublon}.`
           : !d.montant || !d.date ? 'Montant ou date illisible.' : !d.societe ? 'Société introuvable sur le document.' : 'Lecture à vérifier.';
         lignes.push({ ...r, k: 'valider', pourquoi: pq, cause: d.doublon ? 'Doublon possible' : !d.montant || !d.date ? 'Montant ou date illisible' : !d.societe ? 'Société introuvable' : 'À vérifier', action: d.doublon ? 'Comparer' : 'Valider', href: `/depot/${d.id}` });
-      } else if (d.statut === 'facturette') lignes.push({ ...r, k: 'fact', pourquoi: 'Aucune opération de ce montant pour l\'instant : rattachée automatiquement dès qu\'elle existe.', action: 'Voir le fichier', href: `/depot/${d.id}/fichier` });
+      } else if (d.statut === 'hors') lignes.push({ ...r, k: 'ignore', pourquoi: 'Hors de nos sociétés : envoyé par email et retiré.', action: 'Voir le fichier', href: `/depot/${d.id}/fichier` });
+      else if (d.statut === 'facturette') lignes.push({ ...r, k: 'fact', pourquoi: 'Aucune opération de ce montant pour l\'instant : rattachée automatiquement dès qu\'elle existe.', action: 'Voir le fichier', href: `/depot/${d.id}/fichier` });
       else if (d.statut === 'enregistre') lignes.push({ ...r, k: 'ok', pourquoi: d.type_doc === 'facturette' || d.type_doc === 'recu' ? 'Joint comme reçu de paiement.' : '', action: d.operation_id ? 'Voir l\'opération' : '', href: d.operation_id ? `/operations/${d.operation_id}/edit` : null });
       else lignes.push({ ...r, k: 'ignore', pourquoi: d.type_doc === 'confirmation' ? 'Confirmation de commande / devis : pas une facture, rien enregistré.' : 'Ignoré : doublon ou reçu d\'une facture déjà reçue.', action: 'Voir le fichier', href: `/depot/${d.id}/fichier` });
     }
@@ -1252,6 +1254,67 @@ app.get('/operations/:id/justificatif', requireAuth, async (req, res) => {
   res.set('Content-Type', r.justif_type || 'application/octet-stream');
   res.set('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(r.justif_nom)}`);
   res.send(r.justif_data);
+});
+
+// ---------- hors compta : cabinet de Jess, Memmi… ----------
+// Le document est envoyé par email (boîte « factures », SMTP du même compte), puis retiré du logiciel.
+function expediteur() {
+  const nodemailer = require('nodemailer');
+  const user = process.env.SMTP_USER || process.env.FACTURES_IMAP_USER, pass = process.env.SMTP_PASSWORD || process.env.FACTURES_IMAP_PASSWORD;
+  if (!user || !pass) throw new Error("aucun compte d'envoi configuré (boîte factures)");
+  return { t: nodemailer.createTransport({ host: process.env.SMTP_HOST || 'smtp.gmail.com', port: Number(process.env.SMTP_PORT) || 465, secure: true, auth: { user, pass } }), user };
+}
+async function envoyerHors(dest, doc, userId) {
+  const { t, user } = expediteur();
+  const eur = doc.montant ? `${Number(doc.montant).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} €` : '';
+  const quand = doc.date ? String(doc.date).slice(0, 10).split('-').reverse().join('/') : '';
+  const resume = [doc.fournisseur, quand, eur].filter(Boolean).join(' — ');
+  await t.sendMail({ from: user, to: dest.email, subject: `[${dest.nom}] ${resume || doc.nom}`,
+    text: `Document classé « ${dest.nom} » dans la compta (hors de nos sociétés), retiré du logiciel.\n\n${resume}\nFichier : ${doc.nom}\n`,
+    attachments: [{ filename: doc.nom, content: doc.data, contentType: doc.mimetype }] });
+  await pool.query(`INSERT INTO envois_hors (destination, email, fichier, fournisseur, date_doc, montant, depot_id, operation_id, envoye_par)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, [dest.nom, dest.email, doc.nom, doc.fournisseur || null, doc.date || null, doc.montant || null, doc.depot_id || null, doc.operation_id || null, userId]);
+}
+app.post('/hors-compta/:dest', requireAuth, async (req, res) => {
+  const { rows: ds } = await pool.query('SELECT * FROM destinations_hors WHERE id=$1', [req.params.dest]);
+  const b = req.body || {}, dest = ds[0];
+  const retour = b.depot_id ? `/depot/${Number(b.depot_id)}` : `/operations/${Number(b.operation_id)}/edit`;
+  if (!dest) return res.redirect(retour);
+  try {
+    if (b.depot_id) {
+      const { rows } = await pool.query('SELECT id, nom, mimetype, data, resultat FROM depots WHERE id=$1', [b.depot_id]);
+      const d = rows[0]; if (!d) return res.redirect('/depots');
+      const r = d.resultat || {};
+      await envoyerHors(dest, { nom: d.nom, mimetype: d.mimetype, data: d.data, fournisseur: r.fournisseur, date: r.date, montant: r.montant_ttc, depot_id: d.id }, req.session.user.id);
+      await pool.query("UPDATE depots SET statut='hors', erreur=NULL WHERE id=$1", [d.id]);
+      flash(req, `Envoyé à ${dest.email} (${dest.nom}) et retiré du logiciel.`);
+      return res.redirect(await prochainDepot(d.id));
+    }
+    const { rows } = await pool.query('SELECT id, tiers, date_op, montant_ttc, justif_nom, justif_type, COALESCE(justif_orig, justif_data) AS data FROM operations WHERE id=$1', [b.operation_id]);
+    const o = rows[0]; if (!o) return res.redirect('/operations');
+    if (!o.data) { flash(req, "Cette opération n'a pas de justificatif à envoyer.", 'err'); return res.redirect(retour); }
+    await envoyerHors(dest, { nom: o.justif_nom, mimetype: o.justif_type, data: o.data, fournisseur: o.tiers, date: o.date_op.toISOString().slice(0, 10), montant: o.montant_ttc, operation_id: o.id }, req.session.user.id);
+    // Ligne bancaire déjà rapprochée : mise de côté (payée par nous pour le compte de l'autre).
+    await pool.query('UPDATE lignes SET ignoree=TRUE, operation_id=NULL WHERE operation_id=$1', [o.id]);
+    await pool.query("UPDATE depots SET operation_id=NULL, statut='hors' WHERE operation_id=$1", [o.id]);
+    await pool.query('DELETE FROM operations WHERE id=$1', [o.id]);
+    flash(req, `Opération n° ${o.id} envoyée à ${dest.email} (${dest.nom}) et retirée du logiciel.`);
+    res.redirect('/operations');
+  } catch (e) {
+    flash(req, `Envoi impossible (${e.message}) : rien n'a été retiré.`, 'err');
+    res.redirect(retour);
+  }
+});
+app.post('/admin/destinations', requireAdmin, async (req, res) => {
+  const b = req.body || {};
+  const ids = [].concat(b.id || []), noms = [].concat(b.nom || []), emails = [].concat(b.email || []);
+  for (let i = 0; i < ids.length; i++) {
+    if (!noms[i] || !emails[i]) await pool.query('DELETE FROM destinations_hors WHERE id=$1', [ids[i]]);
+    else await pool.query('UPDATE destinations_hors SET nom=$1, email=$2 WHERE id=$3', [noms[i].trim(), emails[i].trim(), ids[i]]);
+  }
+  if (b.nouveau_nom && b.nouveau_email) await pool.query('INSERT INTO destinations_hors (nom, email, ordre) VALUES ($1,$2,99)', [b.nouveau_nom.trim(), b.nouveau_email.trim()]);
+  flash(req, 'Destinations enregistrées.');
+  res.redirect('/admin#hors');
 });
 
 // ---------- relevés à venir ----------
@@ -2175,7 +2238,7 @@ app.get('/admin', requireAdmin, async (req, res) => {
       facture_mention_tva, facture_banque, facture_conditions, facture_penalites, facture_pied, (logo IS NOT NULL) AS a_logo,
       EXISTS (SELECT 1 FROM factures_vente f WHERE f.entite_id = entites.id AND f.statut = 'emise') AS a_factures
     FROM entites ORDER BY nom`);
-  res.render('admin', { societes, comptes: await listeComptes(), ...(await refs()) });
+  res.render('admin', { societes, comptes: await listeComptes(), destinations: await destinationsHors(), ...(await refs()) });
 });
 
 // ---------- utilisateurs (profil admin uniquement) ----------

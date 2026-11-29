@@ -50,7 +50,7 @@
 <% } %>
 <div class="card">
   <% const position = typeof locals.position !== 'undefined' ? locals.position : null; %>
-  <h1><%= op.id ? 'Opération n° ' + op.id : (depot ? 'Vérifier et enregistrer' : 'Nouvelle opération') %></h1>
+  <h1><%= op.id ? 'Opération n° ' + op.id : (depot ? 'Vérifier et enregistrer — document n° ' + depot.id : 'Nouvelle opération') %></h1>
   <% if (position && position.total > 1) { %>
     <p class="muted">Ticket <%= position.rang %> sur <%= position.total %> — page <%= depot.page %> du scan — <%= position.restants %> restant(s) à valider · <a href="/lot/<%= depot.lot_id %>?liste=1">voir la liste</a></p>
   <% } %>
@@ -315,4 +315,17 @@
     champ.addEventListener('input', maj); champ.addEventListener('change', maj); maj();
   })();
 </script>
+<% if ((depot || op.id) && typeof destinations !== 'undefined' && destinations.length) { %>
+  <div class="card hors-compta">
+    <strong>Pas pour nos sociétés ?</strong> <span class="muted">Le document vous est envoyé par email puis retiré du logiciel.</span>
+    <div class="hors-boutons">
+      <% destinations.forEach(dst => { %>
+        <form method="post" action="/hors-compta/<%= dst.id %>" class="inline" onsubmit="return confirm('Envoyer ce document à <%= dst.email %> (<%= dst.nom %>) et le retirer du logiciel ?')">
+          <% if (depot) { %><input type="hidden" name="depot_id" value="<%= depot.id %>"><% } else { %><input type="hidden" name="operation_id" value="<%= op.id %>"><% } %>
+          <button class="secondary">C'est pour <%= dst.nom %></button>
+        </form>
+      <% }) %>
+    </div>
+  </div>
+<% } %>
 <%- include('partials/footer') %>

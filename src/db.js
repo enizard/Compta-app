@@ -220,6 +220,13 @@ async function init() {
       created_by INTEGER REFERENCES users(id),
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    CREATE TABLE IF NOT EXISTS destinations_hors (
+      id SERIAL PRIMARY KEY, nom TEXT NOT NULL, email TEXT NOT NULL, ordre INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS envois_hors (
+      id SERIAL PRIMARY KEY, destination TEXT, email TEXT, fichier TEXT, fournisseur TEXT, date_doc DATE, montant NUMERIC(12,2),
+      depot_id INTEGER, operation_id INTEGER, envoye_par INTEGER, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
     ALTER TABLE lignes ADD COLUMN IF NOT EXISTS note_frais_id INTEGER REFERENCES notes_frais(id) ON DELETE SET NULL;
     ALTER TABLE operations ADD COLUMN IF NOT EXISTS note_frais_id INTEGER REFERENCES notes_frais(id) ON DELETE SET NULL;
     ALTER TABLE fournisseurs ADD COLUMN IF NOT EXISTS encaissement_auto BOOLEAN NOT NULL DEFAULT FALSE;
@@ -304,6 +311,10 @@ async function init() {
   const cats = ['Ventes / honoraires', 'Loyers perçus', 'Achats', 'Sous-traitance', 'Loyers & charges',
     'Honoraires (comptable, avocat…)', 'Assurances', 'Banque & frais', 'Télécom & logiciels',
     'Déplacements', 'Impôts & taxes', 'Salaires & charges sociales', 'Travaux & entretien', 'Divers'];
+  // Documents hors de nos sociétés (cabinet de Jess, Memmi) : envoyés par email puis retirés du logiciel.
+  await pool.query(`INSERT INTO destinations_hors (nom, email, ordre)
+    SELECT v.nom, 'e.nizard@gmail.com', v.o FROM (VALUES ('Cabinet de Jess', 1), ('Memmi', 2)) v(nom, o)
+    WHERE NOT EXISTS (SELECT 1 FROM destinations_hors)`);
   // Repas et réceptions (clients, prospects) : catégorie à part, soumise aux règles de justification.
   await pool.query("INSERT INTO categories (nom) SELECT 'Repas & réceptions' WHERE NOT EXISTS (SELECT 1 FROM categories WHERE nom='Repas & réceptions')");
   const { rows } = await pool.query('SELECT COUNT(*)::int AS n FROM categories');

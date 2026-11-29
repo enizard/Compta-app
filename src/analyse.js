@@ -74,10 +74,24 @@ async function toContentBlock(buffer, mimetype) {
   return { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: jpeg.toString('base64') } };
 }
 
+// Extrait le JSON de la réponse. Tolère un texte autour, ou plusieurs objets à la suite
+// (un par document au lieu d'une liste) : ils sont alors regroupés dans { documents: [...] }.
 function parseJson(text) {
-  const m = text.match(/\{[\s\S]*\}/);
-  if (!m) throw new Error('Réponse illisible');
-  return JSON.parse(m[0]);
+  const objets = [];
+  let prof = 0, debut = -1, chaine = false, echap = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (chaine) { if (echap) echap = false; else if (c === '\\') echap = true; else if (c === '"') chaine = false; continue; }
+    if (c === '"' && prof > 0) chaine = true;
+    else if (c === '{') { if (prof++ === 0) debut = i; }
+    else if (c === '}' && prof > 0 && --prof === 0) {
+      try { objets.push(JSON.parse(text.slice(debut, i + 1))); } catch (e) { /* bloc non JSON : ignoré */ }
+    }
+  }
+  if (!objets.length) throw new Error('Réponse illisible');
+  if (objets.length === 1) return objets[0];
+  const docs = objets.flatMap((o) => (Array.isArray(o.documents) ? o.documents : [o]));
+  return { ...objets[0], documents: docs };
 }
 
 function normaliser(r, categories) {

@@ -6,7 +6,7 @@ const bcrypt = require('bcryptjs');
 const multer = require('multer');
 const crypto = require('crypto');
 const { pool, init } = require('./db');
-const LIVRAISONS = ['Non livré', 'Partiellement livré', 'Livré en totalité'];
+const LIVRAISONS = ['Non livré', 'Partiellement livré', 'Livré'];
 const REGLEMENTS = ['Réglé', 'Partiellement réglé', 'Non réglé'];
 const { analyser, classer, extraireLignes, decouperPdf, extrairePages, regrouperPages, PAIEMENTS } = require('./analyse');
 const releves = require('./releves');
@@ -561,7 +561,7 @@ async function creerOperationsAuto(lotId) {
         r.numero_facture || null, ['recu', 'facturette', 'ticket'].includes(r.type_document) ? r.date : null,
         vente ? 'recette' : 'depense', vente ? 'Non réglé' : ['recu', 'facturette', 'ticket'].includes(r.type_document) ? 'Réglé' : null]);
     if (!vente) await fournisseurs.lierOperation(ins[0].id, r.fournisseur);
-    if (!vente && r.type_document === 'ticket') await pool.query("UPDATE operations SET livraison='Livré en totalité' WHERE id=$1", [ins[0].id]);
+    if (!vente && r.type_document === 'ticket') await pool.query("UPDATE operations SET livraison='Livré' WHERE id=$1", [ins[0].id]);
     await pool.query(`UPDATE operations SET doc_a_societe=$1, doc_a_paiement=$2, type_document=$4, invites=$5, objet=$6, doc_a_invites=$7
       WHERE id=$3`, [!!r.societe, !!(r.paiement || r.carte), ins[0].id, r.type_document || null, r.invites || null, r.objet || null, !!r.invites]);
     await pool.query("UPDATE depots SET statut='enregistre', operation_id=$2 WHERE id=$1", [d.id, ins[0].id]);
@@ -833,7 +833,7 @@ app.get('/depot/:id', requireAuth, async (req, res) => {
     // Ticket de caisse, facturette ou reçu : payé sur place, à la date du document.
     reglement: vente ? 'Non réglé' : ['recu', 'facturette', 'ticket'].includes(r.type_document) ? 'Réglé' : undefined,
     date_paiement: !vente && ['recu', 'facturette', 'ticket'].includes(r.type_document) ? r.date : undefined,
-    livraison: !vente && r.type_document === 'ticket' ? 'Livré en totalité' : undefined,
+    livraison: !vente && r.type_document === 'ticket' ? 'Livré' : undefined,
     entite_id: ent ? ent.id : null,
     categorie_id: cat ? cat.id : null,
     libelle: r.libelle || (r.fournisseur ? `${vente ? 'Facture' : 'Achat'} ${r.fournisseur}` : ''),
@@ -1175,7 +1175,7 @@ app.get('/operations/:id/edit', requireAuth, async (req, res) => {
   if (op.type === 'depense' && ['ticket', 'facturette', 'recu'].includes(op.type_document)) {
     if (!op.reglement) op.reglement = 'Réglé';
     if (!op.date_paiement && op.reglement === 'Réglé') op.date_paiement = op.date_op;
-    if (!op.livraison && op.type_document === 'ticket') op.livraison = 'Livré en totalité';
+    if (!op.livraison && op.type_document === 'ticket') op.livraison = 'Livré';
     await pool.query('UPDATE operations SET reglement=$1, date_paiement=$2, livraison=$3 WHERE id=$4',
       [op.reglement, op.date_paiement || null, op.livraison || null, op.id]);
   }
@@ -1687,13 +1687,13 @@ setTimeout(async () => {
           AND regexp_replace(lower(o.numero_facture), '[^a-z0-9]', '', 'g') = regexp_replace(lower(COALESCE(d.resultat->>'numero_facture', '')), '[^a-z0-9]', '', 'g')`);
       for (const x of dbl) {
         await pool.query(`UPDATE operations SET recu_nom=NULL, recu_type=NULL, recu_data=NULL, type_document='ticket',
-          livraison=COALESCE(livraison, 'Livré en totalité') WHERE id=$1`, [x.id]);
+          livraison=COALESCE(livraison, 'Livré') WHERE id=$1`, [x.id]);
         await pool.query("UPDATE depots SET statut='ignore', operation_id=NULL WHERE id=$1", [x.depot_id]);
       }
       console.log(`Facturettes : ${dbl.length} doublons de ticket retirés`);
       // Opération 655 (Auchan Vélizy, ticket 14889) signalée : le reçu joint est le même ticket.
       await pool.query(`UPDATE operations SET recu_nom=NULL, recu_type=NULL, recu_data=NULL, type_document='ticket',
-        livraison=COALESCE(livraison, 'Livré en totalité') WHERE id=655 AND numero_facture='14889'`);
+        livraison=COALESCE(livraison, 'Livré') WHERE id=655 AND numero_facture='14889'`);
     }
     const { rows } = await pool.query("SELECT 1 FROM app_config WHERE cle='facturettes_1'");
     if (!rows[0]) {

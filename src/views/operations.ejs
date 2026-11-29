@@ -102,7 +102,7 @@
     <tr class="cliquable" data-href="/operations/<%= o.id %>/edit">
       <td><%= o.date_op.toLocaleDateString('fr-FR') %></td>
       <td><%= o.entite || '' %><% if (!o.entite) { %><span class="a-determiner">⚠ Société à déterminer</span><% } %></td>
-      <td><%= o.libelle %><% if (o.livraison && o.livraison !== 'Livré en totalité') { %> <span class="badge warn"><%= o.livraison %></span><% } %></td>
+      <td><%= o.libelle %><% if (o.livraison && o.livraison !== 'Livré') { %> <span class="badge warn"><%= o.livraison %></span><% } %></td>
       <td><%= o.tiers || '' %></td>
       <td><%= o.categorie || '' %></td>
       <% const reg = o.reglement || (o.rapprochee || o.date_paiement || o.paiement ? 'Réglé' : 'Non réglé'); %>

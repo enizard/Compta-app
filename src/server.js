@@ -203,6 +203,27 @@ app.get('/', requireAuth, (req, res) => res.redirect('/operations'));
 
 // Relevé : on extrait les lignes page par page (dans l'ordre, pour suivre les sections),
 // on range le détail de carte d'un extrait de compte dans le compte « carte », puis on rapproche.
+// Contrôle d'un relevé : solde de début + mouvements lus = solde de fin imprimé. Sinon, si une seule ligne
+// lue avec le mauvais signe explique l'écart (débit lu en crédit ou l'inverse), elle est corrigée ;
+// sinon l'écart est noté sur le relevé et signalé dans Relevés.
+async function controlerSoldes(releveId) {
+  const { rows } = await pool.query(`SELECT r.solde_debut, r.solde_fin, COALESCE(SUM(l.montant), 0) AS total
+    FROM releves r LEFT JOIN lignes l ON l.releve_id = r.id WHERE r.id = $1 GROUP BY r.id`, [releveId]);
+  const r = rows[0];
+  if (!r || r.solde_debut === null || r.solde_fin === null) return null;
+  let ecart = Math.round((Number(r.solde_fin) - Number(r.solde_debut) - Number(r.total)) * 100) / 100;
+  if (Math.abs(ecart) >= 0.01) {
+    const { rows: cands } = await pool.query('SELECT id FROM lignes WHERE releve_id=$1 AND ABS(-2 * montant - $2) < 0.01', [releveId, ecart]);
+    if (cands.length === 1) {
+      await pool.query('UPDATE lignes SET montant = -montant, signe_corrige = TRUE, operation_id = NULL WHERE id=$1', [cands[0].id]);
+      console.log(`Relevé ${releveId} : signe de la ligne ${cands[0].id} corrigé (écart ${ecart} €)`);
+      ecart = 0;
+    }
+  }
+  await pool.query('UPDATE releves SET ecart_soldes=$1 WHERE id=$2', [Math.abs(ecart) >= 0.01 ? ecart : null, releveId]);
+  return ecart;
+}
+
 async function traiterReleve(lotId, fichier, pages, info, cats, userId) {
   const { entites } = await refs();
   const ent = entites.find((e) => e.nom === info.societe_nom);
@@ -253,6 +274,7 @@ async function traiterReleve(lotId, fichier, pages, info, cats, userId) {
     await pool.query(`UPDATE releves r SET periode_debut = x.d1, periode_fin = x.d2
       FROM (SELECT MIN(date_op) d1, MAX(date_op) d2 FROM lignes WHERE releve_id = $1) x WHERE r.id = $1`, [rId]);
   }
+  await controlerSoldes(releveId);
   await releves.rapprocher();
   await pool.query("UPDATE lots SET statut='termine', erreur=$1 WHERE id=$2",
     [erreurs.length ? `Lecture impossible : ${erreurs.join(', ')}` : null, lotId]);
@@ -1562,7 +1584,7 @@ app.get('/rapprochement', requireAuth, async (req, res) => {
     }
   }
   const { rows: rels } = await pool.query(
-    `SELECT r.id, r.nom, r.periode_debut, r.periode_fin, r.created_at, r.compte_id,
+    `SELECT r.id, r.nom, r.periode_debut, r.periode_fin, r.created_at, r.compte_id, r.ecart_soldes,
        (SELECT COUNT(*) FROM lignes WHERE releve_id = r.id)::int AS nb,
        (SELECT COALESCE(SUM(montant),0) FROM lignes WHERE releve_id = r.id) AS total
      FROM releves r WHERE r.compte_id = ANY($1) ORDER BY r.periode_debut DESC NULLS LAST, r.id DESC`, [idsComptes]);
@@ -1984,6 +2006,16 @@ async function societesDepuisJustificatifs() {
 }
 setTimeout(async () => {
   try {
+    const { rows: ctl } = await pool.query("SELECT 1 FROM app_config WHERE cle='controle_soldes_1'");
+    if (!ctl[0]) {
+      await pool.query("INSERT INTO app_config (cle, valeur) VALUES ('controle_soldes_1', '1') ON CONFLICT DO NOTHING");
+      const { rows: rs } = await pool.query('SELECT id FROM releves WHERE solde_debut IS NOT NULL AND solde_fin IS NOT NULL ORDER BY id');
+      for (const x of rs) await controlerSoldes(x.id);
+      // Ligne signalée (relevé CIC …0901 de janvier 2026) : imprimée au débit, lue en crédit.
+      await pool.query(`UPDATE lignes SET montant = -montant, signe_corrige = TRUE, operation_id = NULL
+        WHERE libelle LIKE 'VIR FACTURE 252 - MOINS REGUL%' AND montant = 18835.39`);
+      await releves.rapprocher();
+    }
     const { rows: rep } = await pool.query("SELECT 1 FROM app_config WHERE cle='facturettes_doublons_1'");
     if (!rep[0]) {
       await pool.query("INSERT INTO app_config (cle, valeur) VALUES ('facturettes_doublons_1', '1') ON CONFLICT DO NOTHING");

@@ -98,7 +98,7 @@
       <td><% if (!l.operation_id && !l.note_frais_id && !l.total_carte && !l.ignoree) { %><input type="checkbox" class="chk" name="ligne" value="<%= l.id %>" form="fcreer"><% } %></td>
       <td><%= l.date_op.toLocaleDateString('fr-FR') %></td>
       <% if (compte.tous) { %><td class="nowrap"><%= l.compte_lib %></td><% } %>
-      <td><%= l.libelle %><% if (l.categorie && !l.operation_id) { %> <small class="muted">· <%= l.categorie %></small><% } %></td>
+      <td><%= l.libelle %><% if (l.signe_corrige) { %> <small class="muted" title="Lue avec le mauvais signe à l'import, corrigée par le contrôle des soldes">(signe corrigé)</small><% } %><% if (l.categorie && !l.operation_id) { %> <small class="muted">· <%= l.categorie %></small><% } %></td>
       <td class="r <%= Number(l.montant) < 0 ? 'neg' : 'pos' %>"><%= fmt(l.montant) %></td>
       <td>
         <% if (l.note_frais_id) { %>
@@ -171,7 +171,7 @@
       <% if (compte.tous) { %><td class="nowrap"><%= r.compte %></td><% } %>
       <td><%= r.periode_debut ? r.periode_debut.toLocaleDateString('fr-FR') + ' → ' + (r.periode_fin ? r.periode_fin.toLocaleDateString('fr-FR') : '?') : '' %></td>
       <td class="r"><%= r.nb %></td>
-      <td class="r"><%= fmt(r.total) %></td>
+      <td class="r"><%= fmt(r.total) %><% if (r.ecart_soldes !== null) { %><br><small class="neg" title="Solde de début + mouvements lus ≠ solde de fin imprimé : une ligne manque ou est mal lue">⚠ écart <%= fmt(r.ecart_soldes) %> € avec les soldes</small><% } %></td>
       <td>
         <form method="post" action="/releves/<%= r.id %>/relire" class="inline" onsubmit="return confirm('Relire ce relevé ? Ses lignes seront réimportées (les rapprochements de ce relevé seront refaits).')"><button class="link">relire</button></form> ·
         <form method="post" action="/releves/<%= r.id %>/supprimer" class="inline" onsubmit="return confirm('Supprimer ce relevé et ses lignes ?')"><button class="link">supprimer</button></form>

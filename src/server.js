@@ -2016,6 +2016,21 @@ setTimeout(async () => {
         WHERE libelle LIKE 'VIR FACTURE 252 - MOINS REGUL%' AND montant = 18835.39`);
       await releves.rapprocher();
     }
+    // Loyer T1 2026 (opération 1400) payé le 30/01/2026 moins la régularisation de charges 2025 (avoir 1402).
+    const { rows: loy } = await pool.query("SELECT 1 FROM app_config WHERE cle='loyer_t1_2026_1'");
+    if (!loy[0]) {
+      await pool.query("INSERT INTO app_config (cle, valeur) VALUES ('loyer_t1_2026_1', '1') ON CONFLICT DO NOTHING");
+      const { rows: lg } = await pool.query("SELECT id FROM lignes WHERE libelle LIKE 'VIR FACTURE 252 - MOINS REGUL%' AND montant = -18835.39 AND operation_id IS NULL");
+      const { rows: ok } = await pool.query("SELECT COUNT(*)::int n FROM operations WHERE (id=1400 AND tiers ILIKE '%PIERREVAL%') OR (id=1402 AND montant_ttc = -1262.45)");
+      if (lg[0] && ok[0].n === 2) {
+        await pool.query(`UPDATE operations SET montant_debite=18835.39, reglement='Réglé', reglement_saisi=TRUE, date_paiement='2026-01-30',
+          notes=CONCAT_WS(E'\n', notes, 'Payé 18 835,39 € le 30/01/2026 (« VIR FACTURE 252 - MOINS REGUL ») : loyer moins la régularisation de charges 2025 (opération n° 1402, 1 262,45 €). Le virement correspond à 20 097,84 € − 1 262,45 € : reste 58,79 € à vérifier avec Pierreval.') WHERE id=1400`);
+        await pool.query(`UPDATE operations SET reglement='Réglé', reglement_saisi=TRUE, date_paiement='2026-01-30',
+          notes=CONCAT_WS(E'\n', notes, 'Avoir déduit du virement de loyer du 30/01/2026 (opération n° 1400).') WHERE id=1402`);
+        await pool.query('UPDATE lignes SET operation_id=1400 WHERE id=$1', [lg[0].id]);
+        console.log('Loyer T1 2026 rapproché (ligne ' + lg[0].id + ')');
+      }
+    }
     const { rows: rep } = await pool.query("SELECT 1 FROM app_config WHERE cle='facturettes_doublons_1'");
     if (!rep[0]) {
       await pool.query("INSERT INTO app_config (cle, valeur) VALUES ('facturettes_doublons_1', '1') ON CONFLICT DO NOTHING");

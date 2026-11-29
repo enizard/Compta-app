@@ -1233,9 +1233,12 @@ app.get('/rapprochement', requireAuth, async (req, res) => {
   const societe = req.query.societe || '';
   const visibles = societe ? comptes.filter((c) => String(c.entite_id || '') === (societe === 'aucune' ? '' : societe)) : comptes;
   // « Tous les comptes » : les lignes de tous les comptes visibles, avec une colonne Compte.
-  const tous = req.query.compte === 'tous';
+  // Dernier compte choisi gardé en mémoire (session) quand on revient sur la page sans en préciser.
+  if (req.query.compte) req.session.releveCompte = String(req.query.compte);
+  const compteDemande = req.query.compte || req.session.releveCompte;
+  const tous = compteDemande === 'tous';
   const compte = tous ? { id: 'tous', tous: true, libelle: 'Tous les comptes', entite_id: -1, nb_ecarts: 0 }
-    : visibles.find((c) => String(c.id) === String(req.query.compte)) || visibles.find((c) => c.a_rapprocher) || visibles[0];
+    : visibles.find((c) => String(c.id) === String(compteDemande)) || visibles.find((c) => c.a_rapprocher) || visibles[0];
   if (!compte) return res.redirect('/rapprochement');
   const idsComptes = tous ? visibles.map((c) => c.id) : [compte.id];
   const parId = Object.fromEntries(comptes.map((c) => [c.id, c]));

@@ -963,6 +963,31 @@ app.post('/depot/:id/fusionner/:op', requireAuth, async (req, res) => {
   res.redirect(await prochainDepot(d[0].id));
 });
 
+// Deux opérations pour la même dépense : le justificatif de :id est ajouté à celui de :cible (un PDF), puis :id est supprimée.
+app.post('/operations/:id/fusionner/:cible', requireAuth, async (req, res) => {
+  const { rows: src } = await pool.query('SELECT id, justif_nom, justif_type, COALESCE(justif_orig, justif_data) AS data FROM operations WHERE id=$1', [req.params.id]);
+  const { rows: dst } = await pool.query('SELECT id, justif_nom, justif_type, COALESCE(justif_orig, justif_data) AS data FROM operations WHERE id=$1', [req.params.cible]);
+  if (!src[0] || !dst[0] || src[0].id === dst[0].id) return res.redirect('/operations');
+  if (src[0].data) {
+    const sortie = await PDFDocument.create();
+    for (const [buf, type] of [[dst[0].data, dst[0].justif_type], [src[0].data, src[0].justif_type]].filter(([b]) => b)) {
+      const doc = await enPdf(buf, type);
+      (await sortie.copyPages(doc, doc.getPageIndices())).forEach((pg) => sortie.addPage(pg));
+    }
+    const nom = dst[0].justif_nom ? `${dst[0].justif_nom.replace(/\.[^.]+$/, '')} + ${(src[0].justif_nom || 'document').replace(/\.[^.]+$/, '')}.pdf` : src[0].justif_nom;
+    await pool.query(`UPDATE operations SET justif_nom=$1, justif_type='application/pdf', justif_data=$2, justif_orig=NULL, updated_at=NOW() WHERE id=$3`,
+      [nom, Buffer.from(await sortie.save()), dst[0].id]);
+    await tamponner(dst[0].id, libPaiement);
+  }
+  // Liens repris par l'opération gardée.
+  await pool.query('UPDATE lignes SET operation_id=$2 WHERE operation_id=$1 AND NOT EXISTS (SELECT 1 FROM lignes WHERE operation_id=$2)', [src[0].id, dst[0].id]);
+  await pool.query('UPDATE lignes SET operation_id=NULL WHERE operation_id=$1', [src[0].id]);
+  await pool.query('UPDATE depots SET operation_id=$2 WHERE operation_id=$1', [src[0].id, dst[0].id]);
+  await pool.query('DELETE FROM operations WHERE id=$1', [src[0].id]);
+  flash(req, `Opération n° ${src[0].id} fusionnée dans la n° ${dst[0].id}.`);
+  res.redirect(`/operations/${dst[0].id}/edit`);
+});
+
 app.post('/depot/:id/remplacer/:op', requireAuth, async (req, res) => {
   const { rows } = await pool.query('SELECT id, lot_id, nom, mimetype, data, resultat FROM depots WHERE id=$1', [req.params.id]);
   if (!rows[0]) return res.redirect('/depots');

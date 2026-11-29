@@ -901,7 +901,7 @@ app.get('/depot/:id', requireAuth, async (req, res) => {
     }
   }
   op.numero_facture = r.numero_facture || '';
-  res.render('operation_form', { op, depot: d, position, doublons, factureRecu, entites, categories, moyens: await moyensParEntite() });
+  res.render('operation_form', { op, depot: d, position, doublons, factureRecu, entites, categories, moyens: await moyensParEntite(), destinations: await destinationsHors() });
 });
 
 // Fusion : le document déposé est ajouté à la suite du justificatif de l'opération existante (un seul PDF).

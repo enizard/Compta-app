@@ -1287,7 +1287,7 @@ app.get('/rapprochement', requireAuth, async (req, res) => {
   rels.forEach((r) => { r.compte = parId[r.compte_id] ? parId[r.compte_id].libelle : ''; });
   const lignesAffichees = filtre === 'ecarts' ? lignes.filter((l) => l.ecarts && l.ecarts.length) : lignes;
   // Couverture : pour chaque compte, mois couverts par un relevé chargé (plus de la moitié du mois), du premier relevé au mois dernier.
-  const { rows: per } = await pool.query('SELECT compte_id, periode_debut, periode_fin FROM releves WHERE periode_debut IS NOT NULL AND periode_fin IS NOT NULL');
+  const { rows: per } = await pool.query('SELECT id, compte_id, periode_debut, periode_fin FROM releves WHERE periode_debut IS NOT NULL AND periode_fin IS NOT NULL');
   const jour = 86400000, auj = new Date();
   const finMois = new Date(Date.UTC(auj.getUTCFullYear(), auj.getUTCMonth(), 0));
   let debutMois = per.length ? new Date(Math.min(...per.map((p) => p.periode_debut.getTime()))) : finMois;
@@ -1305,9 +1305,19 @@ app.get('/rapprochement', requireAuth, async (req, res) => {
       }
       return couverts * 2 > nbJours ? 'ok' : couverts ? 'partiel' : 'manque';
     });
+    // Relevé qui couvre le plus de jours de chaque mois : ouvert d'un clic sur la case.
+    const pdf = mois.map((m) => {
+      const fin = new Date(Date.UTC(m.getUTCFullYear(), m.getUTCMonth() + 1, 0)).getTime();
+      let meilleur = null, max = 0;
+      for (const p of ps) {
+        const n = Math.min(fin, p.periode_fin.getTime()) - Math.max(m.getTime(), p.periode_debut.getTime());
+        if (n >= 0 && n + 1 > max) { max = n + 1; meilleur = p.id; }
+      }
+      return meilleur;
+    });
     // Avant le premier relevé de ce compte : sans objet (compte peut-être ouvert plus tard).
     const premier = ps.length ? Math.min(...ps.map((p) => p.periode_debut.getTime())) : Infinity;
-    return { ...c, etat: etat.map((e, i) => (mois[i].getTime() + 31 * jour < premier && e === 'manque' ? 'avant' : e)) };
+    return { ...c, pdf, etat: etat.map((e, i) => (mois[i].getTime() + 31 * jour < premier && e === 'manque' ? 'avant' : e)) };
   });
   // Nombre d'incohérences par compte (pour les onglets).
   for (const c of comptes) {

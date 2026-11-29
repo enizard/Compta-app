@@ -45,7 +45,7 @@
     <tbody>
     <% couverture.slice().sort((a, b) => (a.entite || '~').localeCompare(b.entite || '~') || (a.nature === 'carte') - (b.nature === 'carte')).forEach(c => { %>
       <tr><td><a href="/rapprochement?compte=<%= c.id %>"><strong><%= c.entite || 'Société à préciser' %></strong> · <%= c.banque === 'AMEX' ? 'Carte AMEX' : c.nature === 'carte' ? 'Carte ' + c.banque : 'Compte ' + c.banque %> …<%= c.numero || '?' %></a></td>
-        <% c.etat.forEach((e, i) => { %><td class="couv-<%= e %>" title="<%= mois[i].toLocaleDateString('fr-FR', { month: 'long', year: 'numeric', timeZone: 'UTC' }) %> : <%= { ok: 'relevé chargé', partiel: 'relevé incomplet', manque: 'relevé manquant', avant: 'avant le premier relevé' }[e] %>"><%= { ok: '✓', partiel: '½', manque: '✗', avant: '' }[e] %></td><% }) %>
+        <% c.etat.forEach((e, i) => { %><td class="couv-<%= e %>" title="<%= mois[i].toLocaleDateString('fr-FR', { month: 'long', year: 'numeric', timeZone: 'UTC' }) %> : <%= { ok: 'relevé chargé', partiel: 'relevé incomplet', manque: 'relevé manquant', avant: 'avant le premier relevé' }[e] %><%= c.pdf[i] ? ' — cliquer pour ouvrir le PDF' : '' %>"><% const sym = { ok: '✓', partiel: '½', manque: '✗', avant: '' }[e]; %><% if (c.pdf[i] && e !== 'manque') { %><a class="couv-lien" href="/releves/<%= c.pdf[i] %>/fichier" target="_blank"><%= sym %></a><% } else { %><%= sym %><% } %></td><% }) %>
       </tr>
     <% }) %>
     </tbody>

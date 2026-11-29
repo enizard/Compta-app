@@ -361,3 +361,8 @@ table.triable th[data-tri="desc"]::after { content: ' ▼'; opacity: .9; }
 .seg-nsp input:checked + span { background: #5b6170; color: #fff; }
 .ndf-excel { max-height: 70vh; overflow: auto; }
 .ndf-excel td { font-size: 12px; padding: 4px 6px; white-space: nowrap; }
+.ndf-h3 { font-size: 14px; margin: 12px 0 6px; }
+.ndf-ligne { border: 1px solid #e4e0d8; border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; background: #fff; }
+.ndf-cand { display: block; margin: 4px 0 0 4px; font-size: 13px; }
+.ndf-cand { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ndf-cand input[type=checkbox] { width: auto; margin: 0; flex: 0 0 auto; }

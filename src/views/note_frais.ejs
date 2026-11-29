@@ -50,23 +50,34 @@
       <% } %>
       <p class="<%= factures.length && Math.abs(ecart) < 0.01 ? 'pos' : 'warn' %>"><strong>Total des factures : <%= fmt(total) %> €</strong> sur <%= fmt(montant) %> € <%= Math.abs(ecart) < 0.01 ? '✓ complet' : '— reste ' + fmt(ecart) + ' €' %></p>
 
+      <form method="post" action="/notes-frais/<%= n.id %>/factures">
       <% if (lues.length) { %>
-        <p class="muted"><small>Lignes lues dans la note : <%= lues.map(x => `${x.fournisseur || x.libelle || '?'} ${fmt(x.montant)} €${x.op ? ' (facture n° ' + x.op.id + ' trouvée)' : ''}`).join(' · ') %></small></p>
+        <h3 class="ndf-h3">Lignes de la note et factures correspondantes</h3>
+        <% lues.forEach(x => { %>
+          <div class="ndf-ligne">
+            <div><strong><%= x.fournisseur || x.libelle || 'Dépense' %></strong> — <%= fmt(x.montant) %> €<%= x.date ? ' · ' + x.date.split('-').reverse().join('/') : '' %></div>
+            <% if (!x.ops.length) { %><div class="muted"><small>Aucune facture de ce montant enregistrée : déposez-la dans Achats, ou c'est une dépense sans facture.</small></div><% } %>
+            <% x.ops.forEach((o, i) => { %>
+              <label class="ndf-cand"><input type="checkbox" name="op" value="<%= o.id %>" <%= preselect.has(o.id) ? 'checked' : '' %>>
+                n° <%= o.id %> · <%= o.date_op.toLocaleDateString('fr-FR') %> · <%= o.tiers || o.libelle %> · <%= fmt(o.montant_ttc) %> € <small class="muted">(<%= o.entite || 'société ?' %><%= o.paiement ? ', ' + o.paiement : '' %>)</small>
+                <% if (o.justif_nom) { %><a href="/operations/<%= o.id %>/justificatif" target="_blank">📎</a><% } %></label>
+            <% }) %>
+          </div>
+        <% }) %>
       <% } %>
       <% if (candidates.length) { %>
-      <details <%= factures.length ? '' : 'open' %>><summary><strong>Rattacher des factures</strong> <span class="muted">(dépenses non rapprochées, payées « Autre » ou inconnu)</span></summary>
-        <form method="post" action="/notes-frais/<%= n.id %>/factures">
+      <details><summary><strong>Autres factures possibles</strong> <span class="muted">(dépenses non rapprochées, payées « Autre » ou inconnu, de la même société)</span></summary>
           <input type="search" id="rechFact" placeholder="Filtrer (fournisseur, montant…)" class="rech-lignes" aria-label="Filtrer les factures">
           <table id="tableFact">
             <tbody><% candidates.forEach(o => { %>
-              <tr><td><input type="checkbox" name="op" value="<%= o.id %>" <%= preselect.has(o.id) ? 'checked' : '' %> aria-label="Rattacher l'opération <%= o.id %>"></td>
+              <tr><td><input type="checkbox" name="op" value="<%= o.id %>" aria-label="Rattacher l'opération <%= o.id %>"></td>
                 <td class="muted"><%= o.id %></td><td><%= o.date_op.toLocaleDateString('fr-FR') %></td><td><%= o.tiers || o.libelle %> <small class="muted"><%= o.entite || '' %></small></td><td class="r"><%= fmt(o.montant_ttc) %></td></tr>
             <% }) %></tbody>
           </table>
-          <button class="secondary">Rattacher les factures cochées</button>
-        </form>
       </details>
       <% } %>
+      <% if (lues.some(x => x.ops.length) || candidates.length) { %><p><button class="secondary">Rattacher les factures cochées</button></p><% } %>
+      </form>
     </fieldset>
 
     <form method="post" action="/notes-frais/<%= n.id %>/supprimer" onsubmit="return confirm('Supprimer cette note de frais ? Les factures et le virement sont conservés, sans lien.')"><button class="lien">Supprimer la note</button></form>

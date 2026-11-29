@@ -1327,9 +1327,23 @@ app.get('/notes-frais/:id', requireAuth, async (req, res) => {
       AND COALESCE(o.paiement, 'Autre') IN ('Autre', 'Note de frais') AND ($1::int IS NULL OR o.entite_id IS NULL OR o.entite_id = $1)
       AND ($2::date IS NULL OR o.date_op BETWEEN $2::date - 120 AND $2::date + 15)
     ORDER BY o.date_op DESC LIMIT 60`, [n.entite_id, n.date]);
-  // Lignes lues dans la note : facture correspondante (même montant) cochée d'avance.
-  const lues = (n.lignes || []).map((x) => ({ ...x, op: candidates.find((o) => Math.abs(Number(o.montant_ttc) - Math.abs(Number(x.montant))) < 0.01) }));
-  const preselect = new Set(lues.filter((x) => x.op).map((x) => x.op.id));
+  // Lignes lues dans la note : pour chacune, les factures du même montant (toutes sociétés, ±60 jours),
+  // le même fournisseur en premier ; la meilleure est cochée d'avance.
+  const lues = [];
+  for (const x of n.lignes || []) {
+    const m = Math.abs(Number(x.montant || 0));
+    const ref = x.date || (n.date ? n.date.toISOString().slice(0, 10) : null);
+    const { rows: ops } = m ? await pool.query(`${OPS_SELECT}
+      WHERE o.type = 'depense' AND o.note_frais_id IS NULL AND NOT EXISTS (SELECT 1 FROM lignes x WHERE x.operation_id = o.id)
+        AND ABS(o.montant_ttc - $1) < 0.01 AND ($2::date IS NULL OR ABS(o.date_op - $2::date) <= 60)
+      ORDER BY ABS(o.date_op - COALESCE($2::date, o.date_op)) LIMIT 10`, [m, ref]) : { rows: [] };
+    const k = fournisseurs.cle(x.fournisseur || x.libelle || '');
+    ops.sort((a, b) => (fournisseurs.cle(b.tiers || '') === k) - (fournisseurs.cle(a.tiers || '') === k));
+    lues.push({ ...x, ops });
+  }
+  const preselect = new Set(lues.filter((x) => x.ops.length).map((x) => x.ops[0].id));
+  const dejaProposees = new Set(lues.flatMap((x) => x.ops.map((o) => o.id)));
+  candidates.splice(0, candidates.length, ...candidates.filter((o) => !dejaProposees.has(o.id)));
   res.render('note_frais', { n, excel, virements, factures, candidates, lues, preselect, ...(await refs()) });
 });
 
@@ -1347,6 +1361,9 @@ app.post('/notes-frais/:id/paiement', requireAuth, async (req, res) => {
   if (ligne) {
     await pool.query('UPDATE lignes SET note_frais_id=NULL WHERE note_frais_id=$1', [req.params.id]);
     await pool.query('UPDATE lignes SET note_frais_id=$1 WHERE id=$2 AND operation_id IS NULL', [req.params.id, ligne]);
+    // La société qui rembourse est celle du compte débité.
+    await pool.query(`UPDATE notes_frais n SET entite_id = c.entite_id FROM lignes l JOIN comptes c ON c.id = l.compte_id
+      WHERE l.id = $2 AND n.id = $1 AND c.entite_id IS NOT NULL`, [req.params.id, ligne]);
     await majFacturesNote(req.params.id);
     flash(req, 'Remboursement rapproché.');
   }

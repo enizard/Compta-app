@@ -144,7 +144,7 @@ function buildFilters(q) {
 
 const OPS_SELECT = `
   SELECT o.id, o.date_op, o.type, o.libelle, o.tiers, o.montant_ttc, o.tva, o.notes,
-         o.justif_nom, o.justif_type, o.recu_type, o.invites, o.objet, o.type_document, o.reglement_saisi, o.perso, o.entite_id, o.categorie_id, o.paiement, o.carte, o.livraison, o.reglement, o.montant_debite, o.numero_facture, to_char(o.date_paiement, 'YYYY-MM-DD') AS date_paiement, o.recu_nom,
+         o.justif_nom, o.justif_type, o.recu_type, o.invites, o.objet, o.type_document, o.reglement_saisi, o.perso, o.note_tampon, o.entite_id, o.categorie_id, o.paiement, o.carte, o.livraison, o.reglement, o.montant_debite, o.numero_facture, to_char(o.date_paiement, 'YYYY-MM-DD') AS date_paiement, o.recu_nom,
          e.nom AS entite, c.nom AS categorie, u.nom AS auteur,
          EXISTS (SELECT 1 FROM lignes x WHERE x.operation_id = o.id) AS rapprochee,
          o.compense_avec, EXISTS (SELECT 1 FROM lignes x WHERE x.operation_id = o.compense_avec) AS compense_rapprochee,
@@ -1254,9 +1254,11 @@ app.post('/operations/:id', requireAuth, upload.single('justificatif'), async (r
   if (!validOp(v)) { flash(req, 'Champs obligatoires manquants ou montant invalide.', 'err'); return res.redirect(`/operations/${req.params.id}/edit`); }
   if (await repasIncomplet(v, req.body)) { flash(req, MSG_REPAS, 'err'); return res.redirect(`/operations/${req.params.id}/edit`); }
   const comp = Number(req.body.compense_avec) || null;
-  await pool.query('UPDATE operations SET invites=$1, objet=$2, perso=$4, compense_avec=$5 WHERE id=$3',
+  await pool.query('UPDATE operations SET invites=$1, objet=$2, perso=$4, compense_avec=$5, note_tampon=$6 WHERE id=$3',
     [(req.body.invites || '').trim() || null, (req.body.objet || '').trim() || null, req.params.id, !!req.body.perso,
-      comp && comp !== Number(req.params.id) ? comp : null]);
+      comp && comp !== Number(req.params.id) ? comp : null, (req.body.note_tampon || '').trim() || null]);
+  // Paiement corrigé à la main alors qu'une mention figurait sur le document : le nouveau paiement est tamponné.
+  if (req.body.paiement_tamponner) await pool.query('UPDATE operations SET doc_a_paiement=FALSE WHERE id=$1', [req.params.id]);
   await pool.query(
     `UPDATE operations SET entite_id=$1, date_op=$2, type=$3, categorie_id=$4, libelle=$5, tiers=$6,
        montant_ttc=$7, tva=$8, notes=$9, paiement=$10, carte=$11, livraison=$12, reglement=$13, montant_debite=$14, numero_facture=$15, date_paiement=$16, reglement_saisi=TRUE, updated_at=NOW() WHERE id=$17`, [...v, req.params.id]);

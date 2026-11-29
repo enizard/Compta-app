@@ -39,7 +39,7 @@ async function tamponImage(buffer, mimetype, lignes) {
 
 // libPaiement : libellé du moyen de paiement selon la société (fourni par le serveur).
 async function tamponner(opId, libPaiement) {
-  const { rows } = await pool.query(`SELECT o.justif_data, o.justif_orig, o.justif_type, o.paiement, o.doc_a_societe, o.doc_a_paiement, o.invites, o.objet, o.doc_a_invites,
+  const { rows } = await pool.query(`SELECT o.justif_data, o.justif_orig, o.justif_type, o.paiement, o.doc_a_societe, o.doc_a_paiement, o.invites, o.objet, o.doc_a_invites, o.note_tampon,
       e.nom AS entite FROM operations o LEFT JOIN entites e ON e.id = o.entite_id WHERE o.id = $1`, [opId]);
   const o = rows[0];
   if (!o || !o.justif_data) return;
@@ -53,6 +53,8 @@ async function tamponner(opId, libPaiement) {
   const couper = (t, n = 60) => String(t).match(new RegExp(`.{1,${n}}(\\s|$)`, 'g')).map((x) => x.trim());
   if (o.invites && !o.doc_a_invites) couper(`Invités : ${o.invites}`).forEach((l) => lignes.push(l));
   if (o.objet && !o.doc_a_invites) couper(`Objet : ${o.objet}`).forEach((l) => lignes.push(l));
+  // Remarque libre à porter sur le justificatif (ex. mention manuscrite erronée).
+  if (o.note_tampon) couper(`Note : ${o.note_tampon}`).forEach((l) => lignes.push(l));
   try {
     const data = !lignes.length ? base : /pdf/.test(type) ? await tamponPdf(base, lignes) : await tamponImage(base, type, lignes);
     await pool.query('UPDATE operations SET justif_orig = $1, justif_data = $2 WHERE id = $3', [base, data, opId]);

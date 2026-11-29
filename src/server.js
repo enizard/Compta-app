@@ -1356,7 +1356,7 @@ app.post('/hors-compta/:dest', requireAuth, upload.single('justificatif'), async
     if (!o.data) { flash(req, "Cette opération n'a pas de justificatif à envoyer.", 'err'); return res.redirect(retour); }
     await envoyerHors(dest, { nom: o.justif_nom, mimetype: o.justif_type, data: o.data, fournisseur: o.tiers, date: o.date_op.toISOString().slice(0, 10), montant: o.montant_ttc, operation_id: o.id }, req.session.user.id);
     // Ligne bancaire déjà rapprochée : mise de côté (payée par nous pour le compte de l'autre).
-    await pool.query('UPDATE lignes SET ignoree=TRUE, operation_id=NULL WHERE operation_id=$1', [o.id]);
+    await pool.query('UPDATE lignes SET ignoree=TRUE, operation_id=NULL, hors_destination=$2 WHERE operation_id=$1', [o.id, dest.nom]);
     await pool.query("UPDATE depots SET operation_id=NULL, statut='hors' WHERE operation_id=$1", [o.id]);
     await pool.query('DELETE FROM operations WHERE id=$1', [o.id]);
     flash(req, `Opération n° ${o.id} envoyée à ${dest.email} (${dest.nom}) et retirée du logiciel.`);
@@ -2327,11 +2327,14 @@ const MOTIFS_ENTITES = [
   [/SIMPLE\s*(AND|&|ET)?\s*NEW/i, 'Simple and New'],
   [/\bBMG\b/i, 'BMG'],
   [/SCI\s*E?\s*NIZARD|NIZARD\s*SCI/i, 'SCI E NIZARD'],
+  [/MEMMI/i, 'Memmi'],
 ];
+// Memmi : société du groupe dont la comptabilité n'est pas tenue ici, suivie seulement pour l'intergroup.
+const MEMMI = -2;
 app.get('/intergroup', requireAdmin, async (req, res) => {
   const { entites } = await refs();
-  const parNom = Object.fromEntries(entites.map((e) => [e.nom, e.id]));
-  const nom = (id) => (id === -1 ? 'Associé (compte courant)' : (entites.find((e) => e.id === id) || {}).nom || '?');
+  const parNom = { ...Object.fromEntries(entites.map((e) => [e.nom, e.id])), Memmi: MEMMI };
+  const nom = (id) => (id === -1 ? 'Associé (compte courant)' : id === MEMMI ? 'Memmi' : (entites.find((e) => e.id === id) || {}).nom || '?');
   const mvts = [];
   // 1. Dépense / recette d'une société passée par le compte bancaire d'une autre.
   const { rows: croises } = await pool.query(`SELECT o.id, o.type, o.date_op, o.tiers, o.libelle, o.montant_ttc, o.entite_id, c.entite_id AS cpt_entite,
@@ -2359,10 +2362,16 @@ app.get('/intergroup', requireAdmin, async (req, res) => {
       AND l.libelle ~* '(EMMANUEL\\s+NIZARD|NIZARD\\s+EMMANUEL|M\\.?\\s+NIZARD)'`);
   for (const l of rembs) mvts.push({ date: l.date_op, nature: "Remboursement de l'associé", texte: `${l.libelle} (${l.banque} …${l.numero || '?'})`,
     debiteur: l.entite_id, creancier: -1, montant: Number(l.montant), href: `/rapprochement?compte=${l.compte_id}`, ref: 'relevé' });
+  // 2 quater. Dépense payée par une de nos sociétés pour Memmi (document envoyé « C'est pour Memmi ») : Memmi doit.
+  const { rows: pourMemmi } = await pool.query(`SELECT l.id, l.date_op, l.libelle, l.montant, c.entite_id, c.banque, c.numero, c.id AS compte_id
+    FROM lignes l JOIN comptes c ON c.id = l.compte_id WHERE c.entite_id IS NOT NULL AND l.hors_destination ~* 'memmi'`);
+  for (const l of pourMemmi) mvts.push({ date: l.date_op, nature: 'Dépense payée pour Memmi', texte: `${l.libelle} (${l.banque} …${l.numero || '?'})`,
+    debiteur: Number(l.montant) < 0 ? MEMMI : l.entite_id, creancier: Number(l.montant) < 0 ? l.entite_id : MEMMI, montant: Math.abs(Number(l.montant)),
+    href: `/rapprochement?compte=${l.compte_id}`, ref: 'relevé' });
   // 3. Virements entre comptes du groupe (libellé citant une autre société), sans opération rattachée.
   const { rows: virs } = await pool.query(`SELECT l.id, l.date_op, l.libelle, l.montant, c.entite_id, c.banque, c.numero, c.id AS compte_id
     FROM lignes l JOIN comptes c ON c.id = l.compte_id WHERE c.entite_id IS NOT NULL AND l.operation_id IS NULL AND l.note_frais_id IS NULL
-      AND l.total_carte IS NULL ORDER BY l.date_op`);
+      AND l.total_carte IS NULL AND l.hors_destination IS NULL ORDER BY l.date_op`);
   const virements = [];
   for (const l of virs) {
     const m = MOTIFS_ENTITES.find(([re, n]) => re.test(l.libelle) && parNom[n] && parNom[n] !== l.entite_id);

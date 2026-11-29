@@ -223,6 +223,7 @@ async function init() {
     ALTER TABLE operations ADD COLUMN IF NOT EXISTS perso BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE releves ADD COLUMN IF NOT EXISTS ecart_soldes NUMERIC(12,2);
     ALTER TABLE operations ADD COLUMN IF NOT EXISTS note_tampon TEXT;
+    ALTER TABLE lignes ADD COLUMN IF NOT EXISTS hors_destination TEXT;
     ALTER TABLE operations ADD COLUMN IF NOT EXISTS compense_avec INTEGER REFERENCES operations(id) ON DELETE SET NULL;
     ALTER TABLE lignes ADD COLUMN IF NOT EXISTS signe_corrige BOOLEAN NOT NULL DEFAULT FALSE;
     CREATE TABLE IF NOT EXISTS destinations_hors (

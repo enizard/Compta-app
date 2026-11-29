@@ -353,3 +353,4 @@ table.triable th.tri:hover { color: #9a3f07; }
 table.triable th.tri::after { content: ' ↕'; opacity: .35; font-size: .85em; }
 table.triable th[data-tri="asc"]::after { content: ' ▲'; opacity: .9; }
 table.triable th[data-tri="desc"]::after { content: ' ▼'; opacity: .9; }
+.rech-lignes { flex: 1 1 220px; min-width: 180px; max-width: 360px; padding: 7px 10px; border: 1px solid #d8d2c8; border-radius: 8px; }

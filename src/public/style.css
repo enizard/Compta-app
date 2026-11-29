@@ -358,3 +358,4 @@ table.triable th[data-tri="desc"]::after { content: ' ▼'; opacity: .9; }
 .nav-tous.actif { background: #4a3426; color: #fff; border-color: #4a3426; }
 .couv a.couv-lien { color: inherit; text-decoration: none; display: block; }
 .couv a.couv-lien:hover { text-decoration: underline; font-weight: 700; }
+.seg-nsp input:checked + span { background: #5b6170; color: #fff; }

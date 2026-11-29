@@ -1339,6 +1339,9 @@ app.post('/lignes/:id/associer', requireAuth, async (req, res) => {
   const { rows } = await pool.query('SELECT compte_id FROM lignes WHERE id=$1', [req.params.id]);
   try {
     await pool.query('UPDATE lignes SET operation_id=$1 WHERE id=$2', [Number(req.body.operation_id), req.params.id]);
+    // Rapprochée avec la banque : réglée (statut inconnu ou non réglé), à la date du relevé.
+    await pool.query(`UPDATE operations o SET reglement='Réglé', date_paiement=COALESCE(o.date_paiement, l.date_op), updated_at=NOW()
+      FROM lignes l WHERE l.id=$1 AND o.id=l.operation_id AND (o.reglement IS NULL OR o.reglement='Non réglé')`, [req.params.id]);
     if (req.body.corriger) await releves.corrigerDepuisLigne(req.params.id);
     await releves.attribuerSocietes();
     flash(req, req.body.corriger ? 'Ligne rapprochée et opération corrigée.' : 'Ligne rapprochée.');

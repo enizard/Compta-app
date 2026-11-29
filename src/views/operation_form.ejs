@@ -156,6 +156,9 @@
             <input type="radio" name="reglement" value="<%= x %>" <%= op.reglement === x ? 'checked' : '' %>><span><%= x %></span>
           </label>
         <% }) %>
+        <label class="seg seg-nsp" title="Le statut sera mis à jour au rapprochement bancaire">
+          <input type="radio" name="reglement" value="" <%= !op.reglement ? 'checked' : '' %>><span>Je ne sais pas</span>
+        </label>
       </div>
     </div>
     <div class="wide reg-detail">

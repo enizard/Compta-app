@@ -573,6 +573,9 @@ app.post('/depot', requireAuth, upload.array('fichier', 50), async (req, res) =>
     if (ex[0]) {
       const quand = ex[0].created_at.toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Paris' });
       dejaMis.push(`${f.originalname} (déjà déposé le ${quand}${ex[0].nom !== f.originalname ? ` sous le nom ${ex[0].nom}` : ''})`);
+      // Trace dans la page Dépôts.
+      await pool.query("INSERT INTO lots (nom, created_by, statut, info, erreur) VALUES ($1,$2,'deja',$3,$4)",
+        [f.originalname, req.session.user.id, `Déjà déposé le ${quand}${ex[0].nom !== f.originalname ? ` sous le nom ${ex[0].nom}` : ''}`, String(ex[0].id)]);
       continue;
     }
     // Session annuelle ou dépôt de plusieurs fichiers : documents lus l'un après l'autre (file d'attente), enregistrés et
@@ -595,6 +598,92 @@ app.post('/depot', requireAuth, upload.array('fichier', 50), async (req, res) =>
   if ((req.get('Accept') || '').includes('application/json')) return res.json({ lots: ids, message: msgs.join(' ') });
   if (msgs.length) flash(req, msgs.join(' '), 'err');
   res.redirect(ids.length ? `/lot/${ids[0]}` : '/operations');
+});
+
+// ---------- page Dépôts : tout ce qui a été déposé, ce qui est en cours, ce qui bloque ----------
+const SOURCE_LOT = (l) => l.source === 'email' ? 'Boîte factures' : l.info === 'Session annuelle de téléchargement' ? 'Session annuelle'
+  : l.info === 'Dépôt groupé' ? 'Dépôt groupé' : 'Dépôt';
+app.get('/depots', requireAuth, async (req, res) => {
+  const { rows: lots } = await pool.query(`SELECT l.id, l.nom, l.statut, l.info, l.source, l.erreur, l.total_pages, l.pages_traitees,
+      l.created_at, (l.data IS NOT NULL) AS a_fichier,
+      (SELECT COUNT(*)::int FROM releves r WHERE r.lot_id = l.id) AS nb_releves,
+      (SELECT COUNT(*)::int FROM lignes g JOIN releves r ON r.id = g.releve_id WHERE r.lot_id = l.id) AS nb_lignes
+    FROM lots l WHERE l.created_at > NOW() - INTERVAL '60 days' ORDER BY l.id DESC LIMIT 400`);
+  const ids = lots.map((l) => l.id);
+  const { rows: deps } = ids.length ? await pool.query(`SELECT d.id, d.lot_id, d.page, d.ordre, d.statut, d.erreur, d.operation_id,
+      d.resultat->>'fournisseur' AS fournisseur, d.resultat->>'montant_ttc' AS montant, d.resultat->>'date' AS date,
+      d.resultat->>'type_document' AS type_doc, d.resultat->>'societe' AS societe,
+      (SELECT o.id FROM operations o WHERE o.montant_ttc = NULLIF(d.resultat->>'montant_ttc', '')::numeric
+         AND o.date_op = NULLIF(d.resultat->>'date', '')::date AND o.id IS DISTINCT FROM d.operation_id LIMIT 1) AS doublon
+    FROM depots d WHERE d.lot_id = ANY($1) ORDER BY d.lot_id DESC, d.page, d.ordre`, [ids]) : { rows: [] };
+  const fmtQ = (d) => new Date(d).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Paris' });
+  const eur = (m) => m ? `${Number(m).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €` : '';
+  const dfr = (d) => d ? d.split('-').reverse().join('/') : '';
+  const lignes = [];
+  const enCours = lots.filter((l) => l.statut === 'en_cours').sort((a, b) => a.id - b.id);
+  const actif = enCours.find((l) => l.pages_traitees > 0 || l.total_pages) || enCours[0] || null;
+  for (const l of lots) {
+    const base = { lot: l.id, source: SOURCE_LOT(l), quand: fmtQ(l.created_at), ts: l.created_at };
+    if (l.statut === 'deja') { lignes.push({ ...base, k: 'deja', fichier: l.nom, lu: '', pourquoi: l.info, action: 'Voir le premier dépôt', href: `/lot/${l.erreur}?liste=1` }); continue; }
+    if (l.statut === 'en_cours' && l !== actif) { lignes.push({ ...base, k: 'file', fichier: l.nom, lu: '', pourquoi: 'Attend la fin du fichier précédent.' }); continue; }
+    if (['erreur', 'interrompu'].includes(l.statut)) {
+      lignes.push({ ...base, k: 'bloque', fichier: l.nom, lu: '', pourquoi: l.statut === 'interrompu' ? 'Lecture interrompue (redémarrage du serveur).' : `Lecture impossible : ${l.erreur || 'erreur inconnue'}.`,
+        action: l.a_fichier ? 'Relancer' : 'Redéposer le fichier', relancer: l.a_fichier ? l.id : null });
+      continue;
+    }
+    if (l.nb_releves) { lignes.push({ ...base, k: 'ok', fichier: l.nom, lu: `Relevé bancaire · ${l.nb_lignes} lignes`, pourquoi: '', action: 'Voir le relevé', href: '/rapprochement' }); continue; }
+    const ds = deps.filter((d) => d.lot_id === l.id);
+    const plusieurs = ds.length > 1 || (l.total_pages || 0) > 1;
+    for (const d of ds) {
+      const f = `${l.nom}${plusieurs ? ` — p. ${d.page}` : ''}`;
+      const lu = d.erreur ? '' : [d.fournisseur, eur(d.montant)].filter(Boolean).join(' · ') || 'rien de lisible';
+      const r = { ...base, fichier: f, lu, lu2: dfr(d.date) };
+      if (d.erreur) lignes.push({ ...r, k: 'bloque', pourquoi: `Lecture impossible : ${d.erreur}`, action: 'Saisir', href: `/depot/${d.id}` });
+      else if (d.statut === 'a_valider') {
+        const pq = d.doublon ? `Doublon possible : même montant et même date que l'opération #${d.doublon}.`
+          : !d.montant || !d.date ? 'Montant ou date illisible.' : !d.societe ? 'Société introuvable sur le document.' : 'Lecture à vérifier.';
+        lignes.push({ ...r, k: 'valider', pourquoi: pq, cause: d.doublon ? 'Doublon possible' : !d.montant || !d.date ? 'Montant ou date illisible' : !d.societe ? 'Société introuvable' : 'À vérifier', action: d.doublon ? 'Comparer' : 'Valider', href: `/depot/${d.id}` });
+      } else if (d.statut === 'facturette') lignes.push({ ...r, k: 'fact', pourquoi: 'Aucune opération de ce montant pour l\'instant : rattachée automatiquement dès qu\'elle existe.', action: 'Voir le fichier', href: `/depot/${d.id}/fichier` });
+      else if (d.statut === 'enregistre') lignes.push({ ...r, k: 'ok', pourquoi: d.type_doc === 'facturette' || d.type_doc === 'recu' ? 'Joint comme reçu de paiement.' : '', action: d.operation_id ? 'Voir l\'opération' : '', href: d.operation_id ? `/operations/${d.operation_id}/edit` : null });
+      else lignes.push({ ...r, k: 'ignore', pourquoi: 'Ignoré : doublon ou reçu d\'une facture déjà reçue.', action: 'Voir le fichier', href: `/depot/${d.id}/fichier` });
+    }
+    if (!ds.length && l.statut === 'termine') lignes.push({ ...base, k: 'ignore', fichier: l.nom, lu: '', pourquoi: 'Aucun document trouvé dans ce fichier.' });
+  }
+  const n = (k) => lignes.filter((x) => x.k === k).length;
+  const compte = { tout: lignes.length, cours: n('file') + (actif ? 1 : 0), valider: n('valider'), bloque: n('bloque'), fact: n('fact'), ok: n('ok'), deja: n('deja'), ignore: n('ignore') };
+  const causes = {};
+  lignes.forEach((x) => { const c = x.k === 'bloque' ? 'Fichier illisible ou lecture impossible' : x.cause; if (c && ['bloque', 'valider'].includes(x.k)) causes[c] = (causes[c] || 0) + 1; });
+  const derniers = lots.filter((l) => l.statut !== 'deja').slice(0, 6).map((l) => {
+    const ds = deps.filter((d) => d.lot_id === l.id);
+    const c = (st) => ds.filter((d) => d.statut === st && !d.erreur).length;
+    const res = l.statut === 'en_cours' ? 'en cours' : ['erreur', 'interrompu'].includes(l.statut) ? 'bloqué'
+      : l.nb_releves ? 'relevé importé' : [c('enregistre') && `${c('enregistre')} enregistré(s)`, c('a_valider') && `${c('a_valider')} à valider`,
+        ds.filter((d) => d.erreur).length && `${ds.filter((d) => d.erreur).length} bloqué(s)`, c('facturette') && `${c('facturette')} facturette(s) en attente`].filter(Boolean).join(' · ') || 'rien enregistré';
+    return { nom: l.nom, quand: fmtQ(l.created_at), source: SOURCE_LOT(l), res };
+  });
+  let progression = null;
+  if (actif) {
+    const ds = deps.filter((d) => d.lot_id === actif.id);
+    progression = { nom: actif.nom, faites: actif.pages_traitees, total: actif.total_pages, derriere: enCours.length - 1,
+      ok: ds.filter((d) => d.statut === 'enregistre').length, valider: ds.filter((d) => d.statut === 'a_valider' && !d.erreur).length,
+      bloque: ds.filter((d) => d.erreur).length };
+  }
+  const f = req.query.f || 'tout';
+  const GROUPES = { cours: ['file'], valider: ['valider'], bloque: ['bloque'], fact: ['fact'], ok: ['ok'], deja: ['deja'], ignore: ['ignore'] };
+  const vues = lignes.filter((x) => !GROUPES[f] || GROUPES[f].includes(x.k));
+  res.render('depots', { lignes: vues, compte, causes, derniers, progression, f });
+});
+
+app.post('/lot/:id/relancer', requireAuth, async (req, res) => {
+  const { rows } = await pool.query("SELECT id, nom, data, mimetype, created_by FROM lots WHERE id=$1 AND statut IN ('erreur','interrompu') AND data IS NOT NULL", [req.params.id]);
+  if (rows[0]) {
+    const l = rows[0];
+    await pool.query('DELETE FROM depots WHERE lot_id=$1', [l.id]);
+    await pool.query("UPDATE lots SET statut='en_cours', erreur=NULL, pages_traitees=0 WHERE id=$1", [l.id]);
+    mettreEnFile(l.id, { buffer: l.data, mimetype: l.mimetype, originalname: l.nom }, l.created_by || req.session.user.id);
+    flash(req, `« ${l.nom} » relancé.`);
+  }
+  res.redirect('/depots');
 });
 
 app.get('/lot/:id/fichier', requireAuth, async (req, res) => {

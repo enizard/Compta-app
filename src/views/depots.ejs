@@ -1,0 +1,111 @@
+<%- include('partials/header') %>
+<% const ST = { file: ['En file', 'b-file'], ok: ['Enregistré', 'b-ok'], valider: ['À valider', 'b-valider'], bloque: ['Bloqué', 'b-bloque'],
+     deja: ['Déjà déposé', 'b-file'], fact: ['Facturette en attente', 'b-fact'], ignore: ['Ignoré', 'b-file'] }; %>
+<div class="dep-tete">
+  <div>
+    <h1>Dépôts</h1>
+    <p class="muted">Tout ce qui a été déposé ces 60 derniers jours, où en est la lecture, et ce qui demande ton intervention.</p>
+  </div>
+  <div class="dep-boutons">
+    <% if (compte.bloque) { %><a class="btn b-rouge" href="/depots?f=bloque">Voir les <%= compte.bloque %> bloqué(s)</a><% } %>
+    <% if (compte.valider) { %><a class="btn" href="/depots?f=valider"><%= compte.valider %> à valider par toi</a><% } %>
+  </div>
+</div>
+
+<label class="drop compacte" id="zone">
+  <strong>Glisse tes factures et tickets ici</strong>
+  <span class="muted">PDF ou photos, plusieurs à la fois : ils s'ajoutent à la file et sont lus l'un après l'autre.</span>
+  <input type="file" id="fichier" accept="application/pdf,image/*" multiple hidden>
+</label>
+<div id="msgDepot"></div>
+
+<div class="dep-corps">
+  <div class="dep-principal">
+    <% if (progression) { %>
+    <div class="carte dep-cours">
+      <div class="dep-cours-tete">
+        <strong>Lecture en cours — « <%= progression.nom %> »</strong>
+        <span class="muted"><%= progression.total ? `page ${progression.faites} / ${progression.total}` : 'préparation…' %><%= progression.derriere ? ` · ${progression.derriere} fichier(s) attendent derrière` : '' %></span>
+      </div>
+      <div class="barre"><div style="width: <%= progression.total ? Math.round(100 * progression.faites / progression.total) : 3 %>%"></div></div>
+      <div class="muted dep-cours-res"><span>✓ <%= progression.ok %> enregistré(s)</span><span><%= progression.valider %> à valider</span><span><%= progression.bloque %> bloqué(s)</span></div>
+    </div>
+    <% } %>
+
+    <div class="carte dep-liste">
+      <div class="dep-onglets">
+        <% [['tout','Tout'],['cours','En file'],['valider','À valider'],['bloque','Bloqués'],['fact','Facturettes en attente'],['ok','Enregistrés'],['deja','Déjà déposés'],['ignore','Ignorés']].forEach(([id, lib]) => { %>
+          <a class="onglet <%= f === id ? 'actif' : '' %>" href="/depots?f=<%= id %>"><%= lib %> <span><%= compte[id] %></span></a>
+        <% }) %>
+        <input id="rech" placeholder="Rechercher un fichier, un fournisseur…" aria-label="Rechercher">
+      </div>
+      <table>
+        <thead><tr><th>Fichier</th><th>Déposé</th><th>Lu</th><th>Statut</th><th>Pourquoi</th><th></th></tr></thead>
+        <tbody>
+        <% lignes.forEach(r => { %>
+          <tr class="dep-ligne">
+            <td><div class="fort"><%= r.fichier %></div><small class="muted"><%= r.source %></small></td>
+            <td class="nowrap muted"><%= r.quand %></td>
+            <td><%= r.lu || '—' %><% if (r.lu2) { %><br><small class="muted"><%= r.lu2 %></small><% } %></td>
+            <td><span class="badge-st <%= ST[r.k][1] %>"><%= ST[r.k][0] %></span></td>
+            <td class="dep-pq"><%= r.pourquoi %></td>
+            <td class="nowrap r">
+              <% if (r.relancer) { %><form method="post" action="/lot/<%= r.relancer %>/relancer" class="inline"><button class="lien fort">Relancer</button></form>
+              <% } else if (r.href) { %><a class="fort" href="<%= r.href %>"><%= r.action %></a>
+              <% } else if (r.action) { %><span class="muted"><%= r.action %></span><% } %>
+            </td>
+          </tr>
+        <% }) %>
+        <% if (!lignes.length) { %><tr><td colspan="6" class="muted center">Rien ici.</td></tr><% } %>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <aside class="dep-cote">
+    <div class="carte">
+      <h2>Pourquoi ça bloque</h2>
+      <% const cs = Object.entries(causes); %>
+      <% if (!cs.length) { %><p class="muted">Rien de bloqué.</p><% } %>
+      <% cs.forEach(([c, nb]) => { %><div class="dep-cause"><span><%= c %></span><strong><%= nb %></strong></div><% }) %>
+    </div>
+    <div class="carte">
+      <h2>Derniers dépôts</h2>
+      <% derniers.forEach(d => { %>
+        <div class="dep-dernier"><strong><%= d.quand %></strong> · <%= d.nom %><br><small class="muted"><%= d.source %> · <%= d.res %></small></div>
+      <% }) %>
+    </div>
+    <p class="muted"><small>Un fichier déjà déposé (même contenu) n'est pas relu : il apparaît en « Déjà déposé ».</small></p>
+  </aside>
+</div>
+
+<script>
+  // Recherche instantanée dans le tableau.
+  document.getElementById('rech').addEventListener('input', (e) => {
+    const t = e.target.value.toLowerCase();
+    document.querySelectorAll('.dep-ligne').forEach((tr) => { tr.hidden = t && !tr.innerText.toLowerCase().includes(t); });
+  });
+  // Dépôt : envoi par paquets de 10 dans la file, puis rafraîchissement.
+  const zone = document.getElementById('zone'), input = document.getElementById('fichier');
+  input.addEventListener('change', () => envoyer([...input.files]));
+  zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('over'); });
+  zone.addEventListener('dragleave', () => zone.classList.remove('over'));
+  zone.addEventListener('drop', (e) => { e.preventDefault(); zone.classList.remove('over'); envoyer([...e.dataTransfer.files]); });
+  async function envoyer(files) {
+    if (!files.length) return;
+    const msgs = [];
+    for (let i = 0; i < files.length; i += 10) {
+      zone.querySelector('strong').textContent = `Envoi ${Math.min(i + 10, files.length)} / ${files.length} fichiers…`;
+      const fd = new FormData(); fd.append('groupe', '1');
+      files.slice(i, i + 10).forEach((f) => fd.append('fichier', f));
+      try { const r = await fetch('/depot', { method: 'POST', body: fd, headers: { Accept: 'application/json' } }).then((x) => x.json()); if (r.message) msgs.push(r.message); }
+      catch (e) { msgs.push(`Échec de l'envoi des fichiers ${i + 1} à ${Math.min(i + 10, files.length)}.`); }
+    }
+    if (msgs.length) sessionStorage.setItem('msgDepot', msgs.join(' '));
+    location.reload();
+  }
+  try { const m = sessionStorage.getItem('msgDepot'); if (m) { sessionStorage.removeItem('msgDepot'); const d = document.createElement('div'); d.className = 'flash err'; d.textContent = m; document.getElementById('msgDepot').append(d); } } catch (e) {}
+  // Pendant une lecture : la page se met à jour toute seule (sauf recherche en cours).
+  <% if (progression || compte.cours) { %>setTimeout(() => { if (!document.getElementById('rech').value) location.reload(); }, 6000);<% } %>
+</script>
+<%- include('partials/footer') %>

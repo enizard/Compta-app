@@ -552,6 +552,15 @@ async function creerOperationsAuto(lotId) {
 app.post('/depot', requireAuth, upload.array('fichier', 50), async (req, res) => {
   const fichiers = req.files || [];
   if (!fichiers.length) { flash(req, 'Aucun fichier reçu.', 'err'); return res.redirect('/operations'); }
+  // Nom sans extension reconnue (ex. « Facture Amazon 27.05 - 30.49 ») : le type est déduit du contenu du fichier.
+  for (const f of fichiers) {
+    if (/^image\/|^application\/pdf$/.test(f.mimetype)) continue;
+    const b = f.buffer;
+    if (b.subarray(0, 5).toString('latin1') === '%PDF-') f.mimetype = 'application/pdf';
+    else if (b[0] === 0xff && b[1] === 0xd8) f.mimetype = 'image/jpeg';
+    else if (b.subarray(0, 4).toString('hex') === '89504e47') f.mimetype = 'image/png';
+    else if (b.subarray(4, 12).toString('latin1').startsWith('ftyphei')) f.mimetype = 'image/heic';
+  }
   const refuses = fichiers.filter((f) => !/^image\/|^application\/pdf$/.test(f.mimetype));
   const ids = [];
   const dejaMis = [], deja = [];

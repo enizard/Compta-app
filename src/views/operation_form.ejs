@@ -105,6 +105,15 @@
         <% entites.forEach(e => { %><option value="<%= e.id %>" <%= op.entite_id === e.id ? 'selected' : '' %>><%= e.nom %></option><% }) %>
         <option value="inconnue" <%= op.id && op.entite_id === null ? 'selected' : '' %>>Je ne sais plus (déterminée au rapprochement bancaire)</option>
       </select>
+      <% if ((depot || op.id) && typeof destinations !== 'undefined' && destinations.length) { %>
+        <span class="hors-societe">Pas pour nos sociétés :
+          <% destinations.forEach(dst => { %>
+            <button type="submit" class="lien" formaction="/hors-compta/<%= dst.id %>" formnovalidate
+              <% if (!depot) { %>name="operation_id" value="<%= op.id %>"<% } %>
+              onclick="return confirm('C\'est pour <%= dst.nom %> : envoyer le document à <%= dst.email %> et le retirer du logiciel ?')"><%= dst.nom %></button>
+          <% }) %>
+        </span>
+      <% } %>
     </label>
     <label>Date *<input type="date" name="date_op" value="<%= op.date_op %>" required>
       <span id="alerteWeekend" class="badge warn" hidden></span></label>

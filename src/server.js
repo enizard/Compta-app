@@ -1276,7 +1276,7 @@ async function envoyerHors(dest, doc, userId) {
   await pool.query(`INSERT INTO envois_hors (destination, email, fichier, fournisseur, date_doc, montant, depot_id, operation_id, envoye_par)
     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, [dest.nom, dest.email, doc.nom, doc.fournisseur || null, doc.date || null, doc.montant || null, doc.depot_id || null, doc.operation_id || null, userId]);
 }
-app.post('/hors-compta/:dest', requireAuth, async (req, res) => {
+app.post('/hors-compta/:dest', requireAuth, upload.single('justificatif'), async (req, res) => {
   const { rows: ds } = await pool.query('SELECT * FROM destinations_hors WHERE id=$1', [req.params.dest]);
   const b = req.body || {}, dest = ds[0];
   const retour = b.depot_id ? `/depot/${Number(b.depot_id)}` : `/operations/${Number(b.operation_id)}/edit`;

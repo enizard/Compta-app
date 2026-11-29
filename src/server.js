@@ -23,6 +23,13 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25 
 app.set('view engine', 'ejs');
 app.set('views', path.join(__dirname, 'views'));
 app.set('trust proxy', 1);
+// Toujours en HTTPS en production (Heroku) : une page ouverte en http:// est redirigée, et le navigateur
+// est prié de ne plus jamais utiliser http:// pour ce site (HSTS).
+app.use((req, res, next) => {
+  if (req.get('x-forwarded-proto') === 'http') return res.redirect(301, `https://${req.get('host')}${req.originalUrl}`);
+  if (req.get('x-forwarded-proto') === 'https') res.set('Strict-Transport-Security', 'max-age=31536000');
+  next();
+});
 app.use(express.urlencoded({ extended: false }));
 app.use('/static', express.static(path.join(__dirname, 'public')));
 app.get('/favicon.ico', (req, res) => res.redirect(301, '/static/favicon.svg'));

@@ -17,6 +17,8 @@
    comptes.forEach(c => { let g = socs.find(s => s.id === c.entite_id); if (!g) socs.push(g = { id: c.entite_id, nom: c.entite || 'Société à préciser', comptes: [] }); g.comptes.push(c); });
    socs.forEach(g => g.comptes.sort((x, y) => (x.nature === 'carte') - (y.nature === 'carte') || (x.banque === 'AMEX') - (y.banque === 'AMEX'))); %>
 <div class="nav-comptes">
+  <a class="nav-tous <%= compte.tous ? 'actif' : '' %>" href="/rapprochement?compte=tous">Tous les comptes
+    <% const totalAR = comptes.reduce((n, c) => n + (c.a_rapprocher || 0), 0); %><span class="badge"><%= totalAR %> à rapprocher</span></a>
   <% socs.forEach(g => { %>
     <div class="nav-soc <%= g.comptes.some(c => c.id === compte.id) ? 'courante' : '' %>">
       <div class="nav-soc-nom"><%= g.nom %></div>
@@ -88,12 +90,13 @@
 
 <table id="tableLignes">
   <thead><tr><th><input type="checkbox" onclick="document.querySelectorAll('#tableLignes tbody tr:not([hidden]) .chk').forEach(c => c.checked = this.checked)"></th>
-    <th>Date</th><th>Libellé du relevé</th><th class="r">Montant</th><th>Rapprochement</th><th>Statut</th></tr></thead>
+    <th>Date</th><% if (compte.tous) { %><th>Compte</th><% } %><th>Libellé du relevé</th><th class="r">Montant</th><th>Rapprochement</th><th>Statut</th></tr></thead>
   <tbody>
   <% lignes.forEach(l => { %>
     <tr class="<%= l.ignoree ? 'muted' : '' %>">
       <td><% if (!l.operation_id && !l.total_carte && !l.ignoree) { %><input type="checkbox" class="chk" name="ligne" value="<%= l.id %>" form="fcreer"><% } %></td>
       <td><%= l.date_op.toLocaleDateString('fr-FR') %></td>
+      <% if (compte.tous) { %><td class="nowrap"><%= l.compte_lib %></td><% } %>
       <td><%= l.libelle %><% if (l.categorie && !l.operation_id) { %> <small class="muted">· <%= l.categorie %></small><% } %></td>
       <td class="r <%= Number(l.montant) < 0 ? 'neg' : 'pos' %>"><%= fmt(l.montant) %></td>
       <td>
@@ -136,7 +139,7 @@
       <td class="statut-<%= l.statut %>"><%= { rapproche: '✓ Rapproché', non_necessaire: 'Rapprochement non nécessaire', a_rapprocher: 'À rapprocher' }[l.statut] %></td>
     </tr>
   <% }) %>
-  <% if (!lignes.length) { %><tr><td colspan="6" class="muted center"><%= filtre === 'a_faire' ? 'Tout est rapproché 🎉' : 'Aucune ligne.' %></td></tr><% } %>
+  <% if (!lignes.length) { %><tr><td colspan="<%= compte.tous ? 7 : 6 %>" class="muted center"><%= filtre === 'a_faire' ? 'Tout est rapproché 🎉' : 'Aucune ligne.' %></td></tr><% } %>
   </tbody>
 </table>
 <% if (lignes.some(l => !l.operation_id && !l.total_carte && !l.ignoree)) { %>
@@ -145,13 +148,14 @@
 <% } %>
 
 <h2>Relevés importés — <%= compte.libelle %> <small class="muted">(<%= releves.length %>)</small></h2>
-<p class="muted"><small>Seulement ceux de ce compte : choisissez un autre compte en haut pour voir les siens. Le tableau de couverture, lui, montre tous les comptes.</small></p>
+<% if (!compte.tous) { %><p class="muted"><small>Seulement ceux de ce compte : choisissez un autre compte, ou « Tous les comptes », en haut.</small></p><% } %>
 <table>
-  <thead><tr><th>Fichier</th><th>Période</th><th class="r">Lignes</th><th class="r">Total mouvements</th><th></th></tr></thead>
+  <thead><tr><th>Fichier</th><% if (compte.tous) { %><th>Compte</th><% } %><th>Période</th><th class="r">Lignes</th><th class="r">Total mouvements</th><th></th></tr></thead>
   <tbody>
   <% releves.forEach(r => { %>
     <tr>
       <td><a href="/releves/<%= r.id %>/fichier" target="_blank"><%= r.nom %></a></td>
+      <% if (compte.tous) { %><td class="nowrap"><%= r.compte %></td><% } %>
       <td><%= r.periode_debut ? r.periode_debut.toLocaleDateString('fr-FR') + ' → ' + (r.periode_fin ? r.periode_fin.toLocaleDateString('fr-FR') : '?') : '' %></td>
       <td class="r"><%= r.nb %></td>
       <td class="r"><%= fmt(r.total) %></td>

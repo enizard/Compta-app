@@ -1232,8 +1232,13 @@ app.get('/rapprochement', requireAuth, async (req, res) => {
   // Filtre par société : seuls les comptes de cette société sont proposés.
   const societe = req.query.societe || '';
   const visibles = societe ? comptes.filter((c) => String(c.entite_id || '') === (societe === 'aucune' ? '' : societe)) : comptes;
-  const compte = visibles.find((c) => String(c.id) === String(req.query.compte)) || visibles.find((c) => c.a_rapprocher) || visibles[0];
+  // « Tous les comptes » : les lignes de tous les comptes visibles, avec une colonne Compte.
+  const tous = req.query.compte === 'tous';
+  const compte = tous ? { id: 'tous', tous: true, libelle: 'Tous les comptes', entite_id: -1, nb_ecarts: 0 }
+    : visibles.find((c) => String(c.id) === String(req.query.compte)) || visibles.find((c) => c.a_rapprocher) || visibles[0];
   if (!compte) return res.redirect('/rapprochement');
+  const idsComptes = tous ? visibles.map((c) => c.id) : [compte.id];
+  const parId = Object.fromEntries(comptes.map((c) => [c.id, c]));
   // Filtre de statut : à rapprocher (par défaut), rapproché, rapprochement non nécessaire, toutes, incohérences.
   const filtre = ['tout', 'ecarts', 'rapproche', 'non_necessaire'].includes(req.query.filtre) ? req.query.filtre : 'a_faire';
   const moisFiltre = /^\d{4}-\d{2}$/.test(req.query.mois || '') ? req.query.mois : '';
@@ -1252,28 +1257,31 @@ app.get('/rapprochement', requireAuth, async (req, res) => {
       FROM lignes l
       LEFT JOIN operations o ON o.id = l.operation_id
       LEFT JOIN releves r ON r.id = l.releve_carte_id
-      WHERE l.compte_id = $1 AND ($2 = '' OR to_char(l.date_op, 'YYYY-MM') = $2)
+      WHERE l.compte_id = ANY($1) AND ($2 = '' OR to_char(l.date_op, 'YYYY-MM') = $2)
     ) x
     WHERE ${filtre === 'a_faire' ? "statut = 'a_rapprocher'" : filtre === 'rapproche' ? "statut = 'rapproche'"
       : filtre === 'non_necessaire' ? "statut = 'non_necessaire'" : filtre === 'ecarts' ? 'operation_id IS NOT NULL AND NOT ecart_accepte' : 'TRUE'}
-    ORDER BY date_op DESC, id DESC`, [compte.id, moisFiltre]);
-  const { rows: moisDispo } = await pool.query(`SELECT DISTINCT to_char(date_op, 'YYYY-MM') AS m FROM lignes WHERE compte_id = $1 ORDER BY m DESC`, [compte.id]);
+    ORDER BY date_op DESC, id DESC`, [idsComptes, moisFiltre]);
+  const { rows: moisDispo } = await pool.query(`SELECT DISTINCT to_char(date_op, 'YYYY-MM') AS m FROM lignes WHERE compte_id = ANY($1) ORDER BY m DESC`, [idsComptes]);
   const nomsEntites = Object.fromEntries((await refs()).entites.map((e) => [e.id, e.nom]));
   for (const l of lignes) {
+    const cpt = parId[l.compte_id] || {};
+    l.compte_lib = `${cpt.nature === 'carte' ? (cpt.banque === 'AMEX' ? 'AMEX' : 'Carte ' + cpt.banque) : cpt.banque} …${cpt.numero || '?'}`;
     if (!l.operation_id && !l.total_carte && !l.ignoree) {
       // Suggestions (même montant, ±45 jours), y compris celles dont la société ou le paiement saisis diffèrent.
-      const ctx = { ...l, nature: compte.nature, banque: compte.banque, entite_id: compte.entite_id };
-      l.suggestions = (await releves.candidats(ctx, 45, false)).map((o) => ({ ...o, ecarts: releves.ecarts(o, compte, nomsEntites) }))
+      const ctx = { ...l, nature: cpt.nature, banque: cpt.banque, entite_id: cpt.entite_id };
+      l.suggestions = (await releves.candidats(ctx, 45, false)).map((o) => ({ ...o, ecarts: releves.ecarts(o, cpt, nomsEntites) }))
         .sort((x, y) => x.ecarts.length - y.ecarts.length || x.ecart - y.ecart);
     } else if (l.operation_id && !l.ecart_accepte) {
-      l.ecarts = releves.ecarts({ entite_id: l.op_entite_id, paiement: l.op_paiement }, compte, nomsEntites);
+      l.ecarts = releves.ecarts({ entite_id: l.op_entite_id, paiement: l.op_paiement }, cpt, nomsEntites);
     }
   }
   const { rows: rels } = await pool.query(
-    `SELECT r.id, r.nom, r.periode_debut, r.periode_fin, r.created_at,
+    `SELECT r.id, r.nom, r.periode_debut, r.periode_fin, r.created_at, r.compte_id,
        (SELECT COUNT(*) FROM lignes WHERE releve_id = r.id)::int AS nb,
        (SELECT COALESCE(SUM(montant),0) FROM lignes WHERE releve_id = r.id) AS total
-     FROM releves r WHERE r.compte_id = $1 ORDER BY r.periode_debut DESC NULLS LAST, r.id DESC`, [compte.id]);
+     FROM releves r WHERE r.compte_id = ANY($1) ORDER BY r.periode_debut DESC NULLS LAST, r.id DESC`, [idsComptes]);
+  rels.forEach((r) => { r.compte = parId[r.compte_id] ? parId[r.compte_id].libelle : ''; });
   const lignesAffichees = filtre === 'ecarts' ? lignes.filter((l) => l.ecarts && l.ecarts.length) : lignes;
   // Couverture : pour chaque compte, mois couverts par un relevé chargé (plus de la moitié du mois), du premier relevé au mois dernier.
   const { rows: per } = await pool.query('SELECT compte_id, periode_debut, periode_fin FROM releves WHERE periode_debut IS NOT NULL AND periode_fin IS NOT NULL');
@@ -1304,13 +1312,14 @@ app.get('/rapprochement', requireAuth, async (req, res) => {
       WHERE l.compte_id = $1 AND NOT l.ecart_accepte`, [c.id]);
     c.nb_ecarts = rr.filter((o) => releves.ecarts(o, c, nomsEntites).length).length;
   }
+  if (tous) compte.nb_ecarts = visibles.reduce((n, c) => n + (c.nb_ecarts || 0), 0);
   res.render('rapprochement', { visibles, societe, mois, couverture, moisFiltre, moisDispo: moisDispo.map((x) => x.m), comptes, compte, lignes: lignesAffichees, releves: rels, filtre, ...(await refs()) });
 });
 
 app.post('/rapprochement/auto', requireAuth, async (req, res) => {
   const n = await releves.rapprocher();
   flash(req, `${n} rapprochement(s) automatique(s) effectué(s).`);
-  res.redirect(`/rapprochement?compte=${Number(req.body.compte) || ''}`);
+  res.redirect(`/rapprochement?compte=${req.body.compte === 'tous' ? 'tous' : Number(req.body.compte) || ''}`);
 });
 
 app.post('/lignes/:id/associer', requireAuth, async (req, res) => {

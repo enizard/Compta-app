@@ -119,14 +119,17 @@
       <td><%= libPaiement(o.paiement, o.entite) %><% if (!o.paiement && o.type === 'depense') { %><span class="muted">À déterminer</span><% } %></td>
       <td class="<%= reg === 'Réglé' ? 'pos' : reg === 'Non réglé' ? 'neg' : 'warn' %>"><%= reg === 'Réglé' ? '✓ Réglé' : reg === 'Non réglé' ? 'Non réglé' : reg %></td>
       <% const avanceCC = /^Avance CC/.test(o.paiement || ''); %>
-      <% if (o.note_frais_id && !o.rapprochee) { %>
+      <% if (o.compense_avec && !o.rapprochee) { %>
+      <td class="<%= o.compense_rapprochee ? 'pos' : 'muted' %>" style="white-space:nowrap" title="Déduit de l'opération n° <%= o.compense_avec %><%= o.compense_rapprochee ? ', elle-même rapprochée' : '' %>"><a href="/operations/<%= o.compense_avec %>/edit"><%= o.compense_rapprochee ? '✓ ' : '' %>Déduit (n° <%= o.compense_avec %>)</a></td>
+      <% } else if (o.note_frais_id && !o.rapprochee) { %>
       <td class="<%= o.ndf_payee ? 'pos' : 'warn' %>" style="white-space:nowrap" title="Dans la note de frais n° <%= o.note_frais_id %><%= o.ndf_benef ? ' (' + o.ndf_benef + ')' : '' %><%= o.ndf_payee ? ', remboursée' : ', pas encore remboursée' %>"><a href="/notes-frais/<%= o.note_frais_id %>"><%= o.ndf_payee ? '✓ Note de frais' : 'Note de frais' %></a></td>
       <% } else if (o.avenir) { %>
       <td class="muted" style="white-space:nowrap" title="Postérieure au dernier relevé chargé (<%= o.avenir.compte.libelle %>, jusqu'au <%= o.avenir.fin.toLocaleDateString('fr-FR') %>) : sera rapprochée à l'arrivée du prochain relevé">Relevé à venir</td>
       <% } else { %>
       <td class="<%= o.rapprochee ? 'pos' : avanceCC ? 'muted' : 'neg' %>" style="white-space:nowrap" title="<%= o.rapprochee ? 'Trouvée sur un relevé bancaire' : avanceCC ? 'Payée par l\'associé (avance en compte courant) : pas de ligne bancaire à rapprocher' : 'Pas encore trouvée sur un relevé bancaire' %>"><%= o.rapprochee ? '✓ Rapproché' : avanceCC ? 'Avance CC' : 'Non rapproché' %></td>
       <% } %>
-      <td class="r <%= o.type === 'recette' ? 'pos' : 'neg' %>"><%= o.type === 'recette' ? '+' : '−' %> <%= fmt(o.montant_ttc) %></td>
+      <% const entree = (o.type === 'recette') !== (Number(o.montant_ttc) < 0); %>
+      <td class="r <%= entree ? 'pos' : 'neg' %>"><%= entree ? '+' : '−' %> <%= fmt(Math.abs(Number(o.montant_ttc))) %></td>
       <td class="r"><%= Number(o.tva) ? fmt(o.tva) : '' %></td>
       <td><% if (o.perso) { %><span class="badge warn" title="Dépense personnelle de l'associé payée par la société, à rembourser">Perso</span> <% } %><% if (o.alertes && o.alertes.length) { %><span class="badge warn" title="<%= o.alertes.join('\n') %>">⚠ à compléter</span> <% } %><% if (o.rapprochee) { %><span title="Rapprochée avec le relevé">🏦</span><% } %><% if (o.justif_nom) { %><a href="/operations/<%= o.id %>/justificatif" target="_blank">📎</a><% } else if (!o.rapprochee) { %><span class="muted">—</span><% } %></td>
       <% const OR = {

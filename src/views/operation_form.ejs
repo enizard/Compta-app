@@ -210,6 +210,10 @@
       </div>
     </div>
     </div></fieldset>
+    <% if (op.id) { %>
+    <label>Déduit de l'opération n° <small class="muted">(avoir, régularisation déduite d'un paiement)</small>
+      <input name="compense_avec" type="number" min="1" value="<%= op.compense_avec || '' %>" placeholder="ex. 1400"></label>
+    <% } %>
     <label class="wide case-perso"><input type="checkbox" name="perso" value="1" <%= op.perso ? 'checked' : '' %>>
       <span><strong>Dépense personnelle</strong> payée par erreur avec un moyen de paiement de la société, à rembourser par l'associé
       <small class="muted">(hors compte de résultat et TVA ; suivie dans Intergroup)</small></span></label>

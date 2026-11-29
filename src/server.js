@@ -131,7 +131,8 @@ function buildFilters(q) {
   if (q.categorie) { params.push(Number(q.categorie)); where.push(`o.categorie_id = $${params.length}`); }
   // Rapprochement : trouvée sur un relevé, pas encore trouvée (hors avance CC), ou payée en avance CC.
   // Une facture d'une note de frais remboursée compte comme rapprochée (via le virement de la note).
-  const rappro = '(EXISTS (SELECT 1 FROM lignes x WHERE x.operation_id = o.id) OR EXISTS (SELECT 1 FROM lignes x WHERE x.note_frais_id = o.note_frais_id))';
+  // Avoir déduit d'une autre opération : rapproché quand celle-ci l'est.
+  const rappro = '(EXISTS (SELECT 1 FROM lignes x WHERE x.operation_id = o.id) OR EXISTS (SELECT 1 FROM lignes x WHERE x.note_frais_id = o.note_frais_id) OR EXISTS (SELECT 1 FROM lignes x WHERE x.operation_id = o.compense_avec))';
   if (q.rappro === 'oui') where.push(rappro);
   else if (q.rappro === 'non' || q.rappro === 'avenir') where.push(`NOT ${rappro} AND COALESCE(o.paiement, '') NOT LIKE 'Avance CC%'`);
   else if (q.rappro === 'cc') where.push(`NOT ${rappro} AND o.paiement LIKE 'Avance CC%'`);
@@ -146,6 +147,7 @@ const OPS_SELECT = `
          o.justif_nom, o.justif_type, o.recu_type, o.invites, o.objet, o.type_document, o.reglement_saisi, o.perso, o.entite_id, o.categorie_id, o.paiement, o.carte, o.livraison, o.reglement, o.montant_debite, o.numero_facture, to_char(o.date_paiement, 'YYYY-MM-DD') AS date_paiement, o.recu_nom,
          e.nom AS entite, c.nom AS categorie, u.nom AS auteur,
          EXISTS (SELECT 1 FROM lignes x WHERE x.operation_id = o.id) AS rapprochee,
+         o.compense_avec, EXISTS (SELECT 1 FROM lignes x WHERE x.operation_id = o.compense_avec) AS compense_rapprochee,
          o.note_frais_id, nf.beneficiaire AS ndf_benef, EXISTS (SELECT 1 FROM lignes x WHERE x.note_frais_id = o.note_frais_id) AS ndf_payee,
          -- Origine de l'opération (affichée dans la liste avec son explication).
          CASE WHEN o.facture_vente_id IS NOT NULL THEN 'vente'
@@ -1251,8 +1253,10 @@ app.post('/operations/:id', requireAuth, upload.single('justificatif'), async (r
   const v = opValues(req.body);
   if (!validOp(v)) { flash(req, 'Champs obligatoires manquants ou montant invalide.', 'err'); return res.redirect(`/operations/${req.params.id}/edit`); }
   if (await repasIncomplet(v, req.body)) { flash(req, MSG_REPAS, 'err'); return res.redirect(`/operations/${req.params.id}/edit`); }
-  await pool.query('UPDATE operations SET invites=$1, objet=$2, perso=$4 WHERE id=$3',
-    [(req.body.invites || '').trim() || null, (req.body.objet || '').trim() || null, req.params.id, !!req.body.perso]);
+  const comp = Number(req.body.compense_avec) || null;
+  await pool.query('UPDATE operations SET invites=$1, objet=$2, perso=$4, compense_avec=$5 WHERE id=$3',
+    [(req.body.invites || '').trim() || null, (req.body.objet || '').trim() || null, req.params.id, !!req.body.perso,
+      comp && comp !== Number(req.params.id) ? comp : null]);
   await pool.query(
     `UPDATE operations SET entite_id=$1, date_op=$2, type=$3, categorie_id=$4, libelle=$5, tiers=$6,
        montant_ttc=$7, tva=$8, notes=$9, paiement=$10, carte=$11, livraison=$12, reglement=$13, montant_debite=$14, numero_facture=$15, date_paiement=$16, reglement_saisi=TRUE, updated_at=NOW() WHERE id=$17`, [...v, req.params.id]);
@@ -2038,6 +2042,7 @@ setTimeout(async () => {
         console.log('Loyer T1 2026 rapproché (ligne ' + lg[0].id + ')');
       }
     }
+    await pool.query("UPDATE operations SET compense_avec=1400 WHERE id=1402 AND compense_avec IS NULL AND montant_ttc = -1262.45 AND EXISTS (SELECT 1 FROM operations WHERE id=1400)");
     const { rows: rep } = await pool.query("SELECT 1 FROM app_config WHERE cle='facturettes_doublons_1'");
     if (!rep[0]) {
       await pool.query("INSERT INTO app_config (cle, valeur) VALUES ('facturettes_doublons_1', '1') ON CONFLICT DO NOTHING");

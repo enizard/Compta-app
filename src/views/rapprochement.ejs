@@ -9,6 +9,7 @@
   <% } %>
 </div>
 
+<%- include('partials/releves_a_chercher') %>
 <% if (!compte) { %>
   <div class="card">Aucun relevé importé pour l'instant. Déposez un relevé PDF (CIC ou AMEX) sur la <a href="/">page de dépôt</a> : il sera reconnu automatiquement.</div>
 <% } else { %>

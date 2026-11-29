@@ -10,6 +10,7 @@
   </label>
 </form>
 <div id="msgDepot"></div>
+<%- include('partials/releves_a_chercher') %>
 <div id="fileGroupe" class="flash" hidden></div>
 <% if (enAttente.length) { %>
   <div class="attente">
@@ -73,6 +74,7 @@
       <option value="">Tous</option>
       <option value="oui" <%= q.rappro === 'oui' ? 'selected' : '' %>>Rapprochés</option>
       <option value="non" <%= q.rappro === 'non' ? 'selected' : '' %>>Non rapprochés</option>
+      <option value="avenir" <%= q.rappro === 'avenir' ? 'selected' : '' %>>Relevé à venir</option>
       <option value="cc" <%= q.rappro === 'cc' ? 'selected' : '' %>>Avance CC</option>
     </select></label>
   <label class="filtre <%= q.conformite ? 'actif' : '' %>"><span>Justificatif</span>
@@ -112,6 +114,8 @@
       <% const avanceCC = /^Avance CC/.test(o.paiement || ''); %>
       <% if (o.note_frais_id && !o.rapprochee) { %>
       <td class="<%= o.ndf_payee ? 'pos' : 'warn' %>" style="white-space:nowrap" title="Dans la note de frais n° <%= o.note_frais_id %><%= o.ndf_benef ? ' (' + o.ndf_benef + ')' : '' %><%= o.ndf_payee ? ', remboursée' : ', pas encore remboursée' %>"><a href="/notes-frais/<%= o.note_frais_id %>"><%= o.ndf_payee ? '✓ Note de frais' : 'Note de frais' %></a></td>
+      <% } else if (o.avenir) { %>
+      <td class="muted" style="white-space:nowrap" title="Postérieure au dernier relevé chargé (<%= o.avenir.compte.libelle %>, jusqu'au <%= o.avenir.fin.toLocaleDateString('fr-FR') %>) : sera rapprochée à l'arrivée du prochain relevé">Relevé à venir</td>
       <% } else { %>
       <td class="<%= o.rapprochee ? 'pos' : avanceCC ? 'muted' : 'neg' %>" style="white-space:nowrap" title="<%= o.rapprochee ? 'Trouvée sur un relevé bancaire' : avanceCC ? 'Payée par l\'associé (avance en compte courant) : pas de ligne bancaire à rapprocher' : 'Pas encore trouvée sur un relevé bancaire' %>"><%= o.rapprochee ? '✓ Rapproché' : avanceCC ? 'Avance CC' : 'Non rapproché' %></td>
       <% } %>

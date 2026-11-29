@@ -1,0 +1,5 @@
+<% if (typeof aChercher !== 'undefined' && aChercher.length) { %>
+  <div class="flash err releves-chercher"><strong>📄 Relevé(s) à aller chercher :</strong>
+    <% aChercher.forEach(c => { %><br>· <a href="/rapprochement?compte=<%= c.id %>"><%= c.libelle %></a> — dernier relevé chargé jusqu'au <%= c.fin.toLocaleDateString('fr-FR') %><% }) %>
+  </div>
+<% } %>

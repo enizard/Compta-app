@@ -125,7 +125,7 @@ function buildFilters(q) {
   // Une facture d'une note de frais remboursée compte comme rapprochée (via le virement de la note).
   const rappro = '(EXISTS (SELECT 1 FROM lignes x WHERE x.operation_id = o.id) OR EXISTS (SELECT 1 FROM lignes x WHERE x.note_frais_id = o.note_frais_id))';
   if (q.rappro === 'oui') where.push(rappro);
-  else if (q.rappro === 'non') where.push(`NOT ${rappro} AND COALESCE(o.paiement, '') NOT LIKE 'Avance CC%'`);
+  else if (q.rappro === 'non' || q.rappro === 'avenir') where.push(`NOT ${rappro} AND COALESCE(o.paiement, '') NOT LIKE 'Avance CC%'`);
   else if (q.rappro === 'cc') where.push(`NOT ${rappro} AND o.paiement LIKE 'Avance CC%'`);
   if (q.conformite === 'a_completer') where.push(SQL_A_COMPLETER);
   if (q.q) { params.push(`%${q.q}%`); where.push(`(o.libelle ILIKE $${params.length} OR o.tiers ILIKE $${params.length} OR o.numero_facture ILIKE $${params.length}
@@ -1004,6 +1004,11 @@ app.get('/operations', requireAuth, async (req, res) => {
   const { sql, params } = buildFilters(q);
   const { rows } = await pool.query(`${OPS_SELECT} ${sql} ORDER BY o.date_op DESC, o.id DESC`, params);
   rows.forEach((o) => { o.alertes = conformite(o); });
+  const comptesCouv = await couvertureComptes();
+  rows.forEach((o) => { o.avenir = releveAVenir(o, comptesCouv); });
+  // Filtres « Non rapprochés » / « Relevé à venir » : séparés selon la couverture des relevés.
+  if (q.rappro === 'non') rows.splice(0, rows.length, ...rows.filter((o) => !o.avenir));
+  if (q.rappro === 'avenir') rows.splice(0, rows.length, ...rows.filter((o) => o.avenir));
   const tot = rows.reduce((a, r) => {
     const m = Number(r.montant_ttc);
     if (r.type === 'recette') a.recettes += m; else a.depenses += m;
@@ -1020,7 +1025,7 @@ app.get('/operations', requireAuth, async (req, res) => {
     GROUP BY l.id
     HAVING (l.statut = 'en_cours' AND NOT l.auto AND l.created_at > NOW() - INTERVAL '1 day') OR COUNT(d.id) FILTER (WHERE d.statut = 'a_valider') > 0
     ORDER BY l.id`);
-  res.render('operations', { ops: rows, tot, q, qs, annees: annees.map((x) => x.a), enAttente,
+  res.render('operations', { ops: rows, tot, q, qs, annees: annees.map((x) => x.a), enAttente, aChercher: comptesCouv.filter((c) => c.aChercher),
     iaActive: !!process.env.ANTHROPIC_API_KEY, ...(await refs()) });
 });
 
@@ -1248,6 +1253,34 @@ app.get('/operations/:id/justificatif', requireAuth, async (req, res) => {
   res.set('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(r.justif_nom)}`);
   res.send(r.justif_data);
 });
+
+// ---------- relevés à venir ----------
+// Pour chaque compte : fin du dernier relevé chargé. Un relevé est « à aller chercher » quand le mois écoulé
+// n'est pas couvert (dernier relevé terminé avant le 1er du mois en cours, à 3 jours près).
+async function couvertureComptes() {
+  const { rows } = await pool.query(`SELECT c.id, c.banque, c.nature, c.numero, c.entite_id, e.nom AS entite, MAX(r.periode_fin) AS fin
+    FROM comptes c LEFT JOIN entites e ON e.id = c.entite_id JOIN releves r ON r.compte_id = c.id
+    WHERE r.periode_fin IS NOT NULL GROUP BY c.id, e.nom`);
+  const auj = new Date(), debutMois = new Date(auj.getFullYear(), auj.getMonth(), 1);
+  const limite = new Date(debutMois.getTime() - 3 * 864e5);
+  rows.forEach((c) => {
+    c.libelle = `${c.banque === 'AMEX' ? 'Carte AMEX' : c.nature === 'carte' ? 'Carte ' + c.banque : 'Compte ' + c.banque} …${c.numero || '?'}${c.entite ? ' — ' + c.entite : ''}`;
+    c.aChercher = c.fin < limite;
+  });
+  return rows;
+}
+// Opération pas encore sur un relevé chargé : sa date est après la fin du dernier relevé du compte qui doit la payer.
+function releveAVenir(o, comptes) {
+  if (o.type !== 'depense' || o.rapprochee || o.note_frais_id || /^Avance CC/.test(o.paiement || '')) return null;
+  let cs = comptes.filter((c) => !o.entite_id || c.entite_id === o.entite_id);
+  const p = o.paiement || '';
+  if (/^AMEX/.test(p)) cs = cs.filter((c) => c.banque === 'AMEX');
+  else if (/^CB CIC/.test(p)) cs = cs.filter((c) => c.banque === 'CIC');
+  else if (/^Virement/.test(p)) cs = cs.filter((c) => c.nature === 'compte');
+  if (!cs.length) return null;
+  const fin = new Date(Math.max(...cs.map((c) => c.fin.getTime())));
+  return new Date(o.date_op) > fin ? { fin, compte: cs.find((c) => c.fin.getTime() === fin.getTime()) } : null;
+}
 
 // ---------- notes de frais ----------
 // Niveau 1 : la note ↔ le virement de remboursement (ligne de relevé). Niveau 2 : la note ↔ les factures qu'elle rembourse.
@@ -1511,7 +1544,7 @@ app.get('/rapprochement', requireAuth, async (req, res) => {
     c.nb_ecarts = rr.filter((o) => releves.ecarts(o, c, nomsEntites).length).length;
   }
   if (tous) compte.nb_ecarts = visibles.reduce((n, c) => n + (c.nb_ecarts || 0), 0);
-  res.render('rapprochement', { visibles, societe, mois, couverture, moisFiltre, moisDispo: moisDispo.map((x) => x.m), comptes, compte, lignes: lignesAffichees, releves: rels, filtre, ...(await refs()) });
+  res.render('rapprochement', { aChercher: (await couvertureComptes()).filter((c) => c.aChercher), visibles, societe, mois, couverture, moisFiltre, moisDispo: moisDispo.map((x) => x.m), comptes, compte, lignes: lignesAffichees, releves: rels, filtre, ...(await refs()) });
 });
 
 app.post('/rapprochement/auto', requireAuth, async (req, res) => {

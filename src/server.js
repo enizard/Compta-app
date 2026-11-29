@@ -429,6 +429,28 @@ async function rattacherRecu(opId, r, fichier) {
   await releves.rapprocher();
 }
 
+// Opération enregistrée à partir d'une confirmation de commande / d'un devis, que cette facture remplace :
+// même fournisseur, même montant, à 60 jours près.
+async function operationDeConfirmation(r) {
+  if (!r.montant_ttc) return null;
+  const { rows } = await pool.query(`SELECT o.id, o.tiers, f.cle FROM operations o LEFT JOIN fournisseurs f ON f.id = o.fournisseur_id
+    WHERE o.type_document = 'confirmation' AND ABS(o.montant_ttc - $1) < 0.01 AND ($2::date IS NULL OR ABS(o.date_op - $2::date) <= 60)
+    ORDER BY o.id DESC`, [r.montant_ttc, r.date || null]);
+  const k = fournisseurs.cle(r.fournisseur || '');
+  const o = rows.find((x) => k && (x.cle === k || fournisseurs.cle(x.tiers || '') === k));
+  return o ? o.id : null;
+}
+// Le document du dépôt devient le justificatif de l'opération (la facture à la place de la confirmation).
+async function remplacerJustificatif(opId, d, r) {
+  await pool.query(`UPDATE operations SET justif_nom=$1, justif_type=$2, justif_data=$3, justif_orig=NULL,
+      numero_facture=COALESCE($4, numero_facture), date_op=COALESCE($5::date, date_op), tva=COALESCE($6, tva),
+      type_document=COALESCE($7, 'facture'), doc_a_societe=$8, doc_a_paiement=$9, updated_at=NOW() WHERE id=$10`,
+  [d.nom, d.mimetype, d.data, r.numero_facture || null, r.date || null, r.tva ?? null, r.type_document === 'confirmation' ? 'facture' : r.type_document || null,
+    !!r.societe, !!(r.paiement || r.carte), opId]);
+  await pool.query("UPDATE depots SET statut='enregistre', operation_id=$2 WHERE id=$1", [d.id, opId]);
+  await tamponner(opId, libPaiement);
+}
+
 async function creerOperationsAuto(lotId) {
   const { rows: l } = await pool.query('SELECT auto, info, created_by FROM lots WHERE id=$1', [lotId]);
   if (!l[0] || !l[0].auto) return;
@@ -472,6 +494,17 @@ async function creerOperationsAuto(lotId) {
       continue;
     }
     if (r.type_document === 'facturette') continue; // traitée par traiterFacturettes
+    // Confirmation de commande, devis, bon de livraison : pas une facture, rien n'est enregistré.
+    if (r.type_document === 'confirmation') { await pool.query("UPDATE depots SET statut='ignore' WHERE id=$1", [d.id]); continue; }
+    // Facture d'une commande enregistrée à partir de sa confirmation : la facture remplace le justificatif.
+    if (r.type_document === 'facture' && !vente) {
+      const opConf = await operationDeConfirmation(r);
+      if (opConf) {
+        await remplacerJustificatif(opConf, d, r);
+        crees++;
+        continue;
+      }
+    }
     if (preuvePaiement) {
       const opFact = await factureDuRecu(r);
       if (opFact) {
@@ -657,7 +690,7 @@ app.get('/depots', requireAuth, async (req, res) => {
         lignes.push({ ...r, k: 'valider', pourquoi: pq, cause: d.doublon ? 'Doublon possible' : !d.montant || !d.date ? 'Montant ou date illisible' : !d.societe ? 'Société introuvable' : 'À vérifier', action: d.doublon ? 'Comparer' : 'Valider', href: `/depot/${d.id}` });
       } else if (d.statut === 'facturette') lignes.push({ ...r, k: 'fact', pourquoi: 'Aucune opération de ce montant pour l\'instant : rattachée automatiquement dès qu\'elle existe.', action: 'Voir le fichier', href: `/depot/${d.id}/fichier` });
       else if (d.statut === 'enregistre') lignes.push({ ...r, k: 'ok', pourquoi: d.type_doc === 'facturette' || d.type_doc === 'recu' ? 'Joint comme reçu de paiement.' : '', action: d.operation_id ? 'Voir l\'opération' : '', href: d.operation_id ? `/operations/${d.operation_id}/edit` : null });
-      else lignes.push({ ...r, k: 'ignore', pourquoi: 'Ignoré : doublon ou reçu d\'une facture déjà reçue.', action: 'Voir le fichier', href: `/depot/${d.id}/fichier` });
+      else lignes.push({ ...r, k: 'ignore', pourquoi: d.type_doc === 'confirmation' ? 'Confirmation de commande / devis : pas une facture, rien enregistré.' : 'Ignoré : doublon ou reçu d\'une facture déjà reçue.', action: 'Voir le fichier', href: `/depot/${d.id}/fichier` });
     }
     if (!ds.length && l.statut === 'termine') lignes.push({ ...base, k: 'ignore', fichier: l.nom, lu: '', pourquoi: 'Aucun document trouvé dans ce fichier.' });
   }
@@ -841,6 +874,14 @@ app.get('/depot/:id', requireAuth, async (req, res) => {
   }
   op.numero_facture = r.numero_facture || '';
   res.render('operation_form', { op, depot: d, position, doublons, factureRecu, entites, categories, moyens: await moyensParEntite() });
+});
+
+app.post('/depot/:id/remplacer/:op', requireAuth, async (req, res) => {
+  const { rows } = await pool.query('SELECT id, lot_id, nom, mimetype, data, resultat FROM depots WHERE id=$1', [req.params.id]);
+  if (!rows[0]) return res.redirect('/depots');
+  await remplacerJustificatif(Number(req.params.op), rows[0], rows[0].resultat || {});
+  flash(req, `Justificatif de l'opération remplacé par « ${rows[0].nom} ».`);
+  res.redirect(await prochainDepot(rows[0].id));
 });
 
 app.get('/depot/:id/fichier', requireAuth, async (req, res) => {

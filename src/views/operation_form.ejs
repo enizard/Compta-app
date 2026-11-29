@@ -41,11 +41,16 @@
   <% const doublons = typeof locals.doublons !== 'undefined' ? locals.doublons : []; %>
   <% if (doublons.length) { %>
     <div class="flash err"><strong>Déjà mis ?</strong> Une opération identique existe déjà :
-      <% doublons.forEach(o => { %><br>· <a href="/operations/<%= o.id %>/edit" target="_blank"><%= o.date_op.toLocaleDateString('fr-FR') %> — <%= o.tiers || o.libelle %> — <%= fmt(o.montant_ttc) %> € (<%= o.entite %>)</a><% }) %>
-      <br>Si c'est le même ticket, cliquez sur « Ignorer ce ticket » en bas.</div>
+      <% doublons.forEach(o => { %><br>· <a href="/operations/<%= o.id %>/edit" target="_blank"><%= o.date_op.toLocaleDateString('fr-FR') %> — <%= o.tiers || o.libelle %> — <%= fmt(o.montant_ttc) %> € (<%= o.entite %>)</a>
+        <% if (depot) { %> — <button type="submit" class="lien fort" form="remplacer<%= o.id %>">Garder ce document à la place</button><% } %><% }) %>
+      <br>Même document : « Ignorer ce ticket » en bas. Celui déjà enregistré n'est pas la facture (confirmation de commande, devis…) : « Garder ce document à la place ».</div>
+    <% if (depot) { doublons.forEach(o => { %><form id="remplacer<%= o.id %>" method="post" action="/depot/<%= depot.id %>/remplacer/<%= o.id %>" hidden></form><% }) } %>
   <% } %>
   <% const factureRecu = typeof locals.factureRecu !== 'undefined' ? locals.factureRecu : null; %>
-  <% const TYPES = { facture: 'Facture', ticket: 'Ticket de caisse', facturette: 'Facturette carte bancaire', recu: 'Reçu de paiement' }; %>
+  <% const TYPES = { facture: 'Facture', ticket: 'Ticket de caisse', facturette: 'Facturette carte bancaire', recu: 'Reçu de paiement', confirmation: 'Confirmation de commande / devis' }; %>
+  <% if (depot && depot.resultat && depot.resultat.type_document === 'confirmation') { %>
+    <div class="flash err"><strong>Ce n'est pas une facture</strong> (confirmation de commande, devis, bon de livraison…). Le comptable a besoin de la facture : ignorez ce document et déposez la facture quand vous l'aurez.</div>
+  <% } %>
   <% if (depot && depot.resultat && TYPES[depot.resultat.type_document]) { %>
     <p class="muted">Document reconnu : <strong><%= TYPES[depot.resultat.type_document] %></strong><% if (depot.resultat.mentions_manuscrites) { %> — mentions manuscrites lues : « <%= depot.resultat.mentions_manuscrites %> »<% } %></p>
   <% } %>

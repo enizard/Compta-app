@@ -29,7 +29,9 @@ Pour CHAQUE facture ou ticket distinct visible, extrais les informations. Répon
                                        // restaurant, café, traiteur, réception → categorie "Repas & réceptions"
     "invites": string|null,            // repas / réception : convives écrits sur le document (noms, fonctions, sociétés), tels quels
     "objet": string|null,              // repas / réception : objet du rendez-vous écrit sur le document (ex. "négociation contrat")
-    "type_document": "facture" | "ticket" | "facturette" | "recu",
+    "type_document": "facture" | "ticket" | "facturette" | "recu" | "confirmation",
+      // confirmation = PAS une facture : confirmation de commande (« Confirmation », « Auftragsbestätigung », « Order confirmation »),
+      //   bon de commande, devis, facture pro forma, bon de livraison ;
       // facture = facture d'achat (invoice) ; ticket = ticket de caisse détaillé ;
       // facturette = petit ticket du terminal de carte bancaire (« CARTE BANCAIRE », « TICKET CLIENT », montant, n° de carte masqué, sans détail d'articles) ;
       // recu = reçu / confirmation de paiement émis par le fournisseur (« Receipt », « Payment receipt », « Reçu de paiement »)

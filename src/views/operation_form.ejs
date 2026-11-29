@@ -106,7 +106,8 @@
         <option value="inconnue" <%= op.id && op.entite_id === null ? 'selected' : '' %>>Je ne sais plus (déterminée au rapprochement bancaire)</option>
       </select>
     </label>
-    <label>Date *<input type="date" name="date_op" value="<%= op.date_op %>" required></label>
+    <label>Date *<input type="date" name="date_op" value="<%= op.date_op %>" required>
+      <span id="alerteWeekend" class="badge warn" hidden></span></label>
     <label>Type *
       <select name="type">
         <option value="depense" <%= op.type === 'depense' ? 'selected' : '' %>>Dépense</option>
@@ -297,4 +298,21 @@
   })();
 </script>
 <% if (op.id && op.recu_nom) { %><form id="retirerRecu" method="post" action="/operations/<%= op.id %>/recu/retirer" hidden></form><% } %>
+<script>
+  // Ticket daté d'un samedi ou d'un dimanche : signalé (dépense le week-end à justifier).
+  (function () {
+    const champ = document.querySelector('input[name="date_op"]'), badge = document.getElementById('alerteWeekend');
+    const typeDoc = <%- JSON.stringify((typeof depot !== 'undefined' && depot && depot.resultat && depot.resultat.type_document) || op.type_document || null) %>;
+    if (!champ || !badge || typeDoc === 'facture') return;
+    const maj = () => {
+      const t = document.querySelector('[name="type"]');
+      const d = champ.value ? new Date(champ.value + 'T12:00:00') : null;
+      const j = d ? d.getDay() : -1;
+      const we = (j === 0 || j === 6) && (!t || t.value !== 'recette');
+      badge.hidden = !we;
+      badge.textContent = j === 0 ? '⚠ Dimanche' : '⚠ Samedi';
+    };
+    champ.addEventListener('input', maj); champ.addEventListener('change', maj); maj();
+  })();
+</script>
 <%- include('partials/footer') %>

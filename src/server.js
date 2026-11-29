@@ -674,17 +674,28 @@ app.get('/depots', requireAuth, async (req, res) => {
   res.render('depots', { lignes: vues, compte, causes, derniers, progression, f });
 });
 
+async function relancerLot(id) {
+  const { rows } = await pool.query("SELECT id, nom, data, mimetype, created_by FROM lots WHERE id=$1 AND statut IN ('erreur','interrompu') AND data IS NOT NULL", [id]);
+  if (!rows[0]) return null;
+  const l = rows[0];
+  await pool.query('DELETE FROM depots WHERE lot_id=$1', [l.id]);
+  await pool.query("UPDATE lots SET statut='en_cours', erreur=NULL, pages_traitees=0 WHERE id=$1", [l.id]);
+  mettreEnFile(l.id, { buffer: l.data, mimetype: l.mimetype, originalname: l.nom }, l.created_by);
+  return l;
+}
 app.post('/lot/:id/relancer', requireAuth, async (req, res) => {
-  const { rows } = await pool.query("SELECT id, nom, data, mimetype, created_by FROM lots WHERE id=$1 AND statut IN ('erreur','interrompu') AND data IS NOT NULL", [req.params.id]);
-  if (rows[0]) {
-    const l = rows[0];
-    await pool.query('DELETE FROM depots WHERE lot_id=$1', [l.id]);
-    await pool.query("UPDATE lots SET statut='en_cours', erreur=NULL, pages_traitees=0 WHERE id=$1", [l.id]);
-    mettreEnFile(l.id, { buffer: l.data, mimetype: l.mimetype, originalname: l.nom }, l.created_by || req.session.user.id);
-    flash(req, `« ${l.nom} » relancé.`);
-  }
+  const l = await relancerLot(req.params.id);
+  if (l) flash(req, `« ${l.nom} » relancé.`);
   res.redirect('/depots');
 });
+// Au démarrage : les lectures coupées par un redémarrage reprennent toutes seules, dans l'ordre de dépôt.
+setTimeout(async () => {
+  try {
+    const { rows } = await pool.query("SELECT id FROM lots WHERE statut='interrompu' AND data IS NOT NULL ORDER BY id");
+    for (const r of rows) await relancerLot(r.id);
+    if (rows.length) console.log(`${rows.length} lecture(s) interrompue(s) relancée(s)`);
+  } catch (e) { console.error('Relance :', e.message); }
+}, 5000);
 
 app.get('/lot/:id/fichier', requireAuth, async (req, res) => {
   const { rows } = await pool.query('SELECT nom, mimetype, data FROM lots WHERE id=$1', [req.params.id]);

@@ -142,10 +142,13 @@
       if (/^\d+(\.\d+)?$/.test(n)) return Number(n);
       return x.toLowerCase();
     };
-    [...t.tHead.rows[0].cells].forEach((th, i) => {
+    const ths = [...t.tHead.rows[0].cells];
+    ths.forEach((th, i) => {
       th.classList.add('tri'); th.title = 'Trier';
       th.addEventListener('click', () => {
         const asc = th.dataset.tri !== 'asc';
+        // Dernier tri gardé en mémoire dans ce navigateur.
+        try { localStorage.setItem('triAchats', JSON.stringify({ i, sens: asc ? 'asc' : 'desc' })); } catch (e) {}
         [...t.tHead.rows[0].cells].forEach((c) => { delete c.dataset.tri; });
         th.dataset.tri = asc ? 'asc' : 'desc';
         const lignes = [...corps.rows].filter((r) => r.cells.length > 1);
@@ -155,6 +158,10 @@
         lignes.forEach((r) => corps.append(r));
       });
     });
+    try {
+      const m = JSON.parse(localStorage.getItem('triAchats') || 'null');
+      if (m && ths[m.i]) { ths[m.i].click(); if (m.sens === 'desc') ths[m.i].click(); }
+    } catch (e) {}
   })();
   // Ligne cliquable : ouvre la fiche (sauf clic sur un lien ou un bouton de la ligne).
   document.querySelectorAll('tr.cliquable').forEach((tr) => tr.addEventListener('click', (e) => {

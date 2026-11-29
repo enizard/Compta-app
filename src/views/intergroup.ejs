@@ -1,0 +1,28 @@
+<%- include('partials/header') %>
+<div class="head"><h1>Intergroup</h1></div>
+<p class="muted">Trésorerie d'une société à l'autre, toutes années confondues : dépenses payées ou recettes encaissées par le compte d'une autre société, virements entre sociétés, avances de l'associé.</p>
+
+<h2>Qui doit combien à qui</h2>
+<% if (!soldes.length) { %><p class="muted">Aucune dette entre sociétés.</p><% } %>
+<div class="ig-soldes">
+  <% soldes.forEach(s => { %>
+    <a class="ig-solde <%= paire === s.cle ? 'actif' : '' %>" href="/intergroup?paire=<%= s.cle %>">
+      <span><strong><%= s.debiteur %></strong> doit à <strong><%= s.creancier %></strong></span>
+      <span class="ig-montant"><%= fmt(s.montant) %> €</span>
+      <small class="muted"><%= s.n %> mouvement(s) — voir le détail</small>
+    </a>
+  <% }) %>
+</div>
+
+<h2>Mouvements <% if (paire) { %><small><a href="/intergroup">(tous)</a></small><% } %></h2>
+<table>
+  <thead><tr><th>Date</th><th>Nature</th><th>Détail</th><th>Qui doit à qui</th><th class="r">Montant</th><th></th></tr></thead>
+  <tbody>
+  <% liste.forEach(m => { %>
+    <tr><td class="nowrap"><%= m.date.toLocaleDateString('fr-FR') %></td><td><%= m.nature %></td><td><%= m.texte %></td>
+      <td><strong><%= m.de %></strong> → <%= m.a %></td><td class="r"><%= fmt(m.montant) %></td><td><a href="<%= m.href %>"><%= m.ref %></a></td></tr>
+  <% }) %>
+  <% if (!liste.length) { %><tr><td colspan="6" class="muted center">Aucun mouvement.</td></tr><% } %>
+  </tbody>
+</table>
+<%- include('partials/footer') %>

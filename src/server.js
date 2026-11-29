@@ -2232,6 +2232,71 @@ app.get('/resultat', requireAdmin, async (req, res) => {
     nonRappro: Object.fromEntries(nr.map((x) => [x.entite_id || 0, { entrees: Number(x.entrees || 0), sorties: Number(x.sorties || 0) }])) });
 });
 
+// ---------- intergroup : trésorerie d'une société à l'autre (toutes années) ----------
+// Chaque mouvement donne « débiteur doit montant à créancier » ; le solde net par paire dit qui doit combien à qui.
+const MOTIFS_ENTITES = [
+  [/MASQUE\s*FRAN|\bLMF\b/i, 'LMF'],
+  [/SIMPLE\s*(AND|&|ET)?\s*NEW/i, 'Simple and New'],
+  [/\bBMG\b/i, 'BMG'],
+  [/SCI\s*E?\s*NIZARD|NIZARD\s*SCI/i, 'SCI E NIZARD'],
+];
+app.get('/intergroup', requireAdmin, async (req, res) => {
+  const { entites } = await refs();
+  const parNom = Object.fromEntries(entites.map((e) => [e.nom, e.id]));
+  const nom = (id) => (id === -1 ? 'Associé (avance en compte courant)' : (entites.find((e) => e.id === id) || {}).nom || '?');
+  const mvts = [];
+  // 1. Dépense / recette d'une société passée par le compte bancaire d'une autre.
+  const { rows: croises } = await pool.query(`SELECT o.id, o.type, o.date_op, o.tiers, o.libelle, o.montant_ttc, o.entite_id, c.entite_id AS cpt_entite,
+      c.banque, c.numero FROM operations o JOIN lignes l ON l.operation_id = o.id JOIN comptes c ON c.id = l.compte_id
+    WHERE o.entite_id IS NOT NULL AND c.entite_id IS NOT NULL AND o.entite_id <> c.entite_id`);
+  for (const o of croises) {
+    const dep = o.type === 'depense';
+    mvts.push({ date: o.date_op, nature: dep ? 'Dépense payée par une autre société' : 'Recette encaissée par une autre société',
+      texte: `${o.tiers || o.libelle} — ${dep ? 'payée' : 'encaissée'} sur ${o.banque} …${o.numero || '?'}`,
+      debiteur: dep ? o.entite_id : o.cpt_entite, creancier: dep ? o.cpt_entite : o.entite_id, montant: Number(o.montant_ttc), href: `/operations/${o.id}/edit`, ref: `n° ${o.id}` });
+  }
+  // 2. Avance en compte courant : la société doit à l'associé.
+  const { rows: cc } = await pool.query(`SELECT id, date_op, tiers, libelle, montant_ttc, entite_id FROM operations
+    WHERE paiement LIKE 'Avance CC%' AND type = 'depense' AND entite_id IS NOT NULL`);
+  for (const o of cc) mvts.push({ date: o.date_op, nature: 'Avance en compte courant', texte: o.tiers || o.libelle,
+    debiteur: o.entite_id, creancier: -1, montant: Number(o.montant_ttc), href: `/operations/${o.id}/edit`, ref: `n° ${o.id}` });
+  // 3. Virements entre comptes du groupe (libellé citant une autre société), sans opération rattachée.
+  const { rows: virs } = await pool.query(`SELECT l.id, l.date_op, l.libelle, l.montant, c.entite_id, c.banque, c.numero, c.id AS compte_id
+    FROM lignes l JOIN comptes c ON c.id = l.compte_id WHERE c.entite_id IS NOT NULL AND l.operation_id IS NULL AND l.note_frais_id IS NULL
+      AND l.total_carte IS NULL ORDER BY l.date_op`);
+  const virements = [];
+  for (const l of virs) {
+    const m = MOTIFS_ENTITES.find(([re, n]) => re.test(l.libelle) && parNom[n] && parNom[n] !== l.entite_id);
+    if (!m) continue;
+    const autre = parNom[m[1]], montant = Math.abs(Number(l.montant));
+    // Sortie du compte de X vers Y : Y doit à X. Entrée sur le compte de X venant de Y : X doit à Y.
+    const [debiteur, creancier] = Number(l.montant) < 0 ? [autre, l.entite_id] : [l.entite_id, autre];
+    virements.push({ date: l.date_op, nature: 'Virement entre sociétés', texte: `${l.libelle} (${l.banque} …${l.numero || '?'})`,
+      debiteur, creancier, montant, href: `/rapprochement?compte=${l.compte_id}`, ref: 'relevé', sortie: Number(l.montant) < 0 });
+  }
+  // Un même virement vu sur les deux comptes (sortie et entrée, à 5 jours près) n'est compté qu'une fois.
+  for (const v of virements) {
+    if (!v.sortie && virements.some((s) => s.sortie && !s.apparie && s.debiteur === v.debiteur && s.creancier === v.creancier
+      && Math.abs(s.montant - v.montant) < 0.01 && Math.abs(s.date - v.date) <= 5 * 864e5 && (s.apparie = true))) continue;
+    mvts.push(v);
+  }
+  mvts.sort((a, b) => b.date - a.date);
+  // Solde net par paire de sociétés.
+  const paires = {};
+  for (const m of mvts) {
+    const [a, b] = [m.debiteur, m.creancier].sort((x, y) => x - y);
+    const k = `${a}|${b}`; paires[k] = paires[k] || { a, b, net: 0, n: 0 };
+    paires[k].net += m.debiteur === a ? m.montant : -m.montant; paires[k].n++;
+  }
+  const soldes = Object.values(paires).filter((p) => Math.abs(p.net) >= 0.01).map((p) => p.net > 0
+    ? { debiteur: nom(p.a), creancier: nom(p.b), montant: p.net, n: p.n, cle: `${p.a}|${p.b}` }
+    : { debiteur: nom(p.b), creancier: nom(p.a), montant: -p.net, n: p.n, cle: `${p.a}|${p.b}` }).sort((x, y) => y.montant - x.montant);
+  const paire = req.query.paire || '';
+  const liste = mvts.filter((m) => !paire || [m.debiteur, m.creancier].sort((x, y) => x - y).join('|') === paire)
+    .map((m) => ({ ...m, de: nom(m.debiteur), a: nom(m.creancier) }));
+  res.render('intergroup', { soldes, liste, paire });
+});
+
 // ---------- administration ----------
 app.get('/admin', requireAdmin, async (req, res) => {
   const { rows: societes } = await pool.query(`SELECT id, nom, debut_exercice, facture_prefixe, facture_prochain, facture_tva_intra,

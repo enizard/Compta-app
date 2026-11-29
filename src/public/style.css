@@ -370,3 +370,7 @@ table.triable th[data-tri="desc"]::after { content: ' ▼'; opacity: .9; }
 .lien-dossier .lien { color: #b54708; text-decoration: underline; }
 .hors-compta { margin-top: 16px; display: flex; flex-direction: column; gap: 8px; }
 .hors-boutons { display: flex; flex-wrap: wrap; gap: 8px; }
+.ig-soldes { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-bottom: 20px; }
+.ig-solde { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; background: #fff; border: 1px solid #e4e0d8; border-radius: 12px; color: inherit; text-decoration: none; }
+.ig-solde.actif { border: 2px solid #9a3f07; }
+.ig-montant { font-size: 22px; font-weight: 700; color: #9a3f07; }

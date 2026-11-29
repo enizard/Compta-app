@@ -336,3 +336,6 @@ button.lien { background: none; border: 0; padding: 0; color: #b54708; text-deco
 .dep-cause { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; font-size: 14px; }
 .dep-dernier { font-size: 13px; margin-bottom: 10px; }
 .fort { font-weight: 600; } .nowrap { white-space: nowrap; }
+.retour-deja { background: #fff4e0; border: 2px solid #e8a33d; border-radius: 12px; padding: 14px 18px; margin: 12px 0; }
+.retour-deja-tete { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; font-size: 16px; }
+.retour-deja ul { margin: 8px 0 0 18px; padding: 0; } .retour-deja li { margin: 4px 0; }

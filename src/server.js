@@ -554,11 +554,11 @@ app.post('/depot', requireAuth, upload.array('fichier', 50), async (req, res) =>
   if (!fichiers.length) { flash(req, 'Aucun fichier reçu.', 'err'); return res.redirect('/operations'); }
   const refuses = fichiers.filter((f) => !/^image\/|^application\/pdf$/.test(f.mimetype));
   const ids = [];
-  const dejaMis = [];
+  const dejaMis = [], deja = [];
   const vus = new Set();
   for (const f of fichiers.filter((x) => !refuses.includes(x))) {
     const hash = crypto.createHash('sha256').update(f.buffer).digest('hex');
-    if (vus.has(hash)) { dejaMis.push(`${f.originalname} (en double dans ce dépôt)`); continue; }
+    if (vus.has(hash)) { dejaMis.push(`${f.originalname} (en double dans ce dépôt)`); deja.push({ nom: f.originalname, info: 'en double dans ce même dépôt' }); continue; }
     vus.add(hash);
     const { rows: ex } = await pool.query(`
       SELECT l.id, l.nom, l.created_at, l.statut,
@@ -573,6 +573,9 @@ app.post('/depot', requireAuth, upload.array('fichier', 50), async (req, res) =>
     if (ex[0]) {
       const quand = ex[0].created_at.toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Paris' });
       dejaMis.push(`${f.originalname} (déjà déposé le ${quand}${ex[0].nom !== f.originalname ? ` sous le nom ${ex[0].nom}` : ''})`);
+      const { rows: op } = await pool.query('SELECT operation_id FROM depots WHERE lot_id=$1 AND operation_id IS NOT NULL ORDER BY page LIMIT 1', [ex[0].id]);
+      deja.push({ nom: f.originalname, info: `déjà déposé le ${quand}${ex[0].nom !== f.originalname ? ` sous le nom ${ex[0].nom}` : ''}`,
+        href: op[0] ? `/operations/${op[0].operation_id}/edit` : `/lot/${ex[0].id}?liste=1`, lien: op[0] ? 'Voir l\'opération' : 'Voir le dépôt' });
       // Trace dans la page Dépôts.
       await pool.query("INSERT INTO lots (nom, created_by, statut, info, erreur) VALUES ($1,$2,'deja',$3,$4)",
         [f.originalname, req.session.user.id, `Déjà déposé le ${quand}${ex[0].nom !== f.originalname ? ` sous le nom ${ex[0].nom}` : ''}`, String(ex[0].id)]);
@@ -588,14 +591,14 @@ app.post('/depot', requireAuth, upload.array('fichier', 50), async (req, res) =>
     mettreEnFile(rows[0].id, f, req.session.user.id);
   }
   const msgs = [];
-  if (dejaMis.length) msgs.push(`Déjà mis, non retraité : ${dejaMis.join(' ; ')}.`);
+  if (dejaMis.length && !(req.get('Accept') || '').includes('application/json')) msgs.push(`Déjà mis, non retraité : ${dejaMis.join(' ; ')}.`);
   if (refuses.length) msgs.push(`Format non pris en charge (PDF ou photo) : ${refuses.map((f) => f.originalname).join(', ')}.`);
   // Appel depuis la zone de dépôt : on renvoie les lots, la fenêtre s'ouvre côté navigateur.
   if (req.body.session === '1') {
     flash(req, `${ids.length} justificatif(s) reçu(s) : lecture et rattachement en cours.${msgs.length ? ' ' + msgs.join(' ') : ''}`);
     return res.redirect(`/session-annuelle/${Number(req.body.fournisseur) || ''}`);
   }
-  if ((req.get('Accept') || '').includes('application/json')) return res.json({ lots: ids, message: msgs.join(' ') });
+  if ((req.get('Accept') || '').includes('application/json')) return res.json({ lots: ids, message: msgs.join(' '), deja });
   if (msgs.length) flash(req, msgs.join(' '), 'err');
   res.redirect(ids.length ? `/lot/${ids[0]}` : '/operations');
 });

@@ -14,5 +14,29 @@
     });
   });
 </script>
+<script>
+  // Retour d'un dépôt : fichiers déjà déposés affichés en grand, avec un lien vers ce qui existe déjà.
+  function afficherRetourDepot(deja, message) {
+    const box = document.getElementById('msgDepot'); if (!box) return;
+    box.innerHTML = '';
+    if (deja && deja.length) {
+      const d = document.createElement('div'); d.className = 'retour-deja';
+      const h = document.createElement('div'); h.className = 'retour-deja-tete';
+      h.innerHTML = '<strong></strong><button type="button" class="lien" aria-label="Fermer">Fermer</button>';
+      h.querySelector('strong').textContent = deja.length === 1 ? 'Ce fichier est déjà enregistré : il n\'a pas été relu.' : `${deja.length} fichiers sont déjà enregistrés : ils n'ont pas été relus.`;
+      h.querySelector('button').onclick = () => { box.innerHTML = ''; };
+      d.append(h);
+      const ul = document.createElement('ul');
+      deja.forEach((x) => {
+        const li = document.createElement('li'); const b = document.createElement('b'); b.textContent = x.nom; li.append(b, ` — ${x.info}`);
+        if (x.href) { const a = document.createElement('a'); a.href = x.href; a.textContent = x.lien; li.append(' · ', a); }
+        ul.append(li);
+      });
+      d.append(ul); box.append(d);
+    }
+    if (message) { const m = document.createElement('div'); m.className = 'flash err'; m.textContent = message; box.append(m); }
+    if (box.childElementCount) box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+</script>
 </body>
 </html>

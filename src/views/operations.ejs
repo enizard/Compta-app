@@ -155,7 +155,7 @@
     input.value = '';
     if (envoiEnCours) return;
     envoiEnCours = true;
-    const msgs = [];
+    const msgs = [], dejaTous = [];
     zone.classList.add('busy');
     for (let i = 0; i < tous.length; i += 10) {
       zone.querySelector('strong').textContent = `Envoi ${Math.min(i + 10, tous.length)} / ${tous.length} fichiers… (vous pouvez en déposer d'autres)`;
@@ -165,13 +165,14 @@
       try {
         const r = await fetch('/depot', { method: 'POST', body: fd, headers: { Accept: 'application/json' } }).then((x) => x.json());
         if (r.message) msgs.push(r.message);
+        if (r.deja) dejaTous.push(...r.deja);
       } catch (e) { msgs.push(`Échec de l'envoi des fichiers ${i + 1} à ${Math.min(i + 10, tous.length)} : réessayez pour ceux-là.`); }
     }
     tous = []; envoiEnCours = false;
     zone.classList.remove('busy');
     zone.querySelector('strong').textContent = '📄 Glissez ici un ou plusieurs fichiers — factures, tickets, scans, relevés CIC / AMEX';
     input.value = '';
-    if (msgs.length) { document.getElementById('msgDepot').innerHTML = '<div class="flash err"></div>'; document.querySelector('#msgDepot .flash').textContent = msgs.join(' '); }
+    if (msgs.length || dejaTous.length) afficherRetourDepot(dejaTous, msgs.join(' '));
     suivreGroupe();
   }
   // Avancement de la file : bandeau mis à jour, liste rechargée à la fin.
@@ -202,7 +203,7 @@
     try {
       const r = await fetch('/depot', { method: 'POST', body: fd, headers: { Accept: 'application/json' } }).then((x) => x.json());
       cadre.removeAttribute('srcdoc');
-      if (r.message) document.getElementById('msgDepot').innerHTML = '<div class="flash err"></div>', document.querySelector('#msgDepot .flash').textContent = r.message;
+      if (r.message || (r.deja && r.deja.length)) afficherRetourDepot(r.deja, r.message);
       if (r.lots && r.lots.length) cadre.src = '/lot/' + r.lots[0];
       else { modale.hidden = true; document.body.style.overflow = ''; }
     } catch (e) {

@@ -93,18 +93,20 @@
   zone.addEventListener('drop', (e) => { e.preventDefault(); zone.classList.remove('over'); envoyer([...e.dataTransfer.files]); });
   async function envoyer(files) {
     if (!files.length) return;
-    const msgs = [];
+    const msgs = [], deja = [];
     for (let i = 0; i < files.length; i += 10) {
       zone.querySelector('strong').textContent = `Envoi ${Math.min(i + 10, files.length)} / ${files.length} fichiers…`;
       const fd = new FormData(); fd.append('groupe', '1');
       files.slice(i, i + 10).forEach((f) => fd.append('fichier', f));
-      try { const r = await fetch('/depot', { method: 'POST', body: fd, headers: { Accept: 'application/json' } }).then((x) => x.json()); if (r.message) msgs.push(r.message); }
+      try { const r = await fetch('/depot', { method: 'POST', body: fd, headers: { Accept: 'application/json' } }).then((x) => x.json()); if (r.message) msgs.push(r.message); if (r.deja) deja.push(...r.deja); }
       catch (e) { msgs.push(`Échec de l'envoi des fichiers ${i + 1} à ${Math.min(i + 10, files.length)}.`); }
     }
-    if (msgs.length) sessionStorage.setItem('msgDepot', msgs.join(' '));
+    // Rien de nouveau à lire : on reste sur la page pour bien voir le retour.
+    if (deja.length && deja.length === files.length) { zone.querySelector('strong').textContent = 'Glisse tes factures et tickets ici'; return afficherRetourDepot(deja, msgs.join(' ')); }
+    try { sessionStorage.setItem('retourDepot', JSON.stringify({ deja, message: msgs.join(' ') })); } catch (e) {}
     location.reload();
   }
-  try { const m = sessionStorage.getItem('msgDepot'); if (m) { sessionStorage.removeItem('msgDepot'); const d = document.createElement('div'); d.className = 'flash err'; d.textContent = m; document.getElementById('msgDepot').append(d); } } catch (e) {}
+  window.addEventListener('load', () => { try { const m = JSON.parse(sessionStorage.getItem('retourDepot') || 'null'); if (m) { sessionStorage.removeItem('retourDepot'); afficherRetourDepot(m.deja, m.message); } } catch (e) {} });
   // Pendant une lecture : la page se met à jour toute seule (sauf recherche en cours).
   <% if (progression || compte.cours) { %>setTimeout(() => { if (!document.getElementById('rech').value) location.reload(); }, 6000);<% } %>
 </script>

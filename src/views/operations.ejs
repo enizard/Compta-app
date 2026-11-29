@@ -87,6 +87,12 @@
     <input name="q" type="search" placeholder="Libellé, tiers, n° de facture…" value="<%= q.q || '' %>"></label>
   <div class="filtre-actions">
     <button>Filtrer</button>
+    <label class="filtre tri-mobile"><span>Trier</span>
+      <select id="triMobile" aria-label="Trier par date">
+        <option value="">—</option>
+        <option value="desc">Date : récentes d'abord</option>
+        <option value="asc">Date : anciennes d'abord</option>
+      </select></label>
     <% if (actifs) { %><a class="effacer" href="/operations?reset=1">Effacer les filtres</a><% } %>
   </div>
 </form>
@@ -168,9 +174,14 @@
         lignes.forEach((r) => corps.append(r));
       });
     });
+    // Tri par date au téléphone (les titres de colonnes y sont masqués) : même tri que le clic sur « Date ».
+    const thDate = ths.find((th) => th.innerText.trim() === 'Date'), triM = document.getElementById('triMobile');
+    const trierDate = (sens) => { if (!thDate) return; thDate.click(); if (thDate.dataset.tri !== sens) thDate.click(); };
+    if (triM) triM.addEventListener('change', (e) => { e.stopPropagation(); if (triM.value) trierDate(triM.value); });
     try {
       const m = JSON.parse(localStorage.getItem('triAchats2') || 'null');
       if (m && ths[m.i]) { ths[m.i].click(); if (m.sens === 'desc') ths[m.i].click(); }
+      if (m && triM && ths[m.i] === thDate) triM.value = m.sens;
     } catch (e) {}
   })();
   // Ligne cliquable : ouvre la fiche (sauf clic sur un lien ou un bouton de la ligne).

@@ -220,6 +220,7 @@ async function init() {
       created_by INTEGER REFERENCES users(id),
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    ALTER TABLE operations ADD COLUMN IF NOT EXISTS perso BOOLEAN NOT NULL DEFAULT FALSE;
     CREATE TABLE IF NOT EXISTS destinations_hors (
       id SERIAL PRIMARY KEY, nom TEXT NOT NULL, email TEXT NOT NULL, ordre INTEGER NOT NULL DEFAULT 0
     );

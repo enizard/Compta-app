@@ -122,7 +122,7 @@
       <% } %>
       <td class="r <%= o.type === 'recette' ? 'pos' : 'neg' %>"><%= o.type === 'recette' ? '+' : '−' %> <%= fmt(o.montant_ttc) %></td>
       <td class="r"><%= Number(o.tva) ? fmt(o.tva) : '' %></td>
-      <td><% if (o.alertes && o.alertes.length) { %><span class="badge warn" title="<%= o.alertes.join('\n') %>">⚠ à compléter</span> <% } %><% if (o.rapprochee) { %><span title="Rapprochée avec le relevé">🏦</span><% } %><% if (o.justif_nom) { %><a href="/operations/<%= o.id %>/justificatif" target="_blank">📎</a><% } else if (!o.rapprochee) { %><span class="muted">—</span><% } %></td>
+      <td><% if (o.perso) { %><span class="badge warn" title="Dépense personnelle de l'associé payée par la société, à rembourser">Perso</span> <% } %><% if (o.alertes && o.alertes.length) { %><span class="badge warn" title="<%= o.alertes.join('\n') %>">⚠ à compléter</span> <% } %><% if (o.rapprochee) { %><span title="Rapprochée avec le relevé">🏦</span><% } %><% if (o.justif_nom) { %><a href="/operations/<%= o.id %>/justificatif" target="_blank">📎</a><% } else if (!o.rapprochee) { %><span class="muted">—</span><% } %></td>
       <% const OR = {
            email: ['Boîte factures', 'Reçue par e-mail sur factures@simpleandnew.com, lue et enregistrée automatiquement.'],
            groupe: ['Dépôt groupé', 'Déposée avec d\'autres fichiers : lue et enregistrée automatiquement, sans fenêtre de validation.'],

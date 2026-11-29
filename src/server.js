@@ -136,7 +136,7 @@ function buildFilters(q) {
 
 const OPS_SELECT = `
   SELECT o.id, o.date_op, o.type, o.libelle, o.tiers, o.montant_ttc, o.tva, o.notes,
-         o.justif_nom, o.justif_type, o.recu_type, o.invites, o.objet, o.type_document, o.reglement_saisi, o.entite_id, o.categorie_id, o.paiement, o.carte, o.livraison, o.reglement, o.montant_debite, o.numero_facture, to_char(o.date_paiement, 'YYYY-MM-DD') AS date_paiement, o.recu_nom,
+         o.justif_nom, o.justif_type, o.recu_type, o.invites, o.objet, o.type_document, o.reglement_saisi, o.perso, o.entite_id, o.categorie_id, o.paiement, o.carte, o.livraison, o.reglement, o.montant_debite, o.numero_facture, to_char(o.date_paiement, 'YYYY-MM-DD') AS date_paiement, o.recu_nom,
          e.nom AS entite, c.nom AS categorie, u.nom AS auteur,
          EXISTS (SELECT 1 FROM lignes x WHERE x.operation_id = o.id) AS rapprochee,
          o.note_frais_id, nf.beneficiaire AS ndf_benef, EXISTS (SELECT 1 FROM lignes x WHERE x.note_frais_id = o.note_frais_id) AS ndf_payee,
@@ -1143,7 +1143,7 @@ app.post('/operations', requireAuth, upload.single('justificatif'), async (req, 
       WHERE id=$15`,
       [v[0], v[1], v[2], v[3], v[4], v[5], v[7], v[8] || 'Justificatif déposé et rattaché à l\'opération du relevé', v[10], v[11], v[14],
         f.nom, f.type, f.data, provisoire, docSociete, docPaiement]);
-    await pool.query('UPDATE operations SET invites=$1, objet=$2, doc_a_invites=$3, type_document=$4, reglement_saisi=TRUE WHERE id=$5', [invites, objet, docInvites, typeDoc, provisoire]);
+    await pool.query('UPDATE operations SET invites=$1, objet=$2, doc_a_invites=$3, type_document=$4, reglement_saisi=TRUE, perso=$6 WHERE id=$5', [invites, objet, docInvites, typeDoc, provisoire, !!req.body.perso]);
     await tamponner(provisoire, libPaiement);
     if (v[2] === 'depense') await fournisseurs.lierOperation(provisoire, v[5]);
     flash(req, 'Justificatif rattaché à l\'opération déjà présente sur le relevé.');
@@ -1160,7 +1160,7 @@ app.post('/operations', requireAuth, upload.single('justificatif'), async (req, 
     [...v, f ? f.nom : null, f ? f.type : null, f ? f.data : null, req.session.user.id]);
   const opId = ins[0].id;
   await pool.query(`UPDATE operations SET doc_a_societe=$1, doc_a_paiement=$2, invites=$4, objet=$5, doc_a_invites=$6,
-      type_document=$7, reglement_saisi=TRUE WHERE id=$3`, [docSociete, docPaiement, opId, invites, objet, docInvites, typeDoc]);
+      type_document=$7, reglement_saisi=TRUE, perso=$8 WHERE id=$3`, [docSociete, docPaiement, opId, invites, objet, docInvites, typeDoc, !!req.body.perso]);
   await tamponner(opId, libPaiement);
   if (v[2] === 'depense') await fournisseurs.lierOperation(opId, v[5]);
   await apprendreCarte(v[10], v[9]);
@@ -1221,8 +1221,8 @@ app.post('/operations/:id', requireAuth, upload.single('justificatif'), async (r
   const v = opValues(req.body);
   if (!validOp(v)) { flash(req, 'Champs obligatoires manquants ou montant invalide.', 'err'); return res.redirect(`/operations/${req.params.id}/edit`); }
   if (await repasIncomplet(v, req.body)) { flash(req, MSG_REPAS, 'err'); return res.redirect(`/operations/${req.params.id}/edit`); }
-  await pool.query('UPDATE operations SET invites=$1, objet=$2 WHERE id=$3',
-    [(req.body.invites || '').trim() || null, (req.body.objet || '').trim() || null, req.params.id]);
+  await pool.query('UPDATE operations SET invites=$1, objet=$2, perso=$4 WHERE id=$3',
+    [(req.body.invites || '').trim() || null, (req.body.objet || '').trim() || null, req.params.id, !!req.body.perso]);
   await pool.query(
     `UPDATE operations SET entite_id=$1, date_op=$2, type=$3, categorie_id=$4, libelle=$5, tiers=$6,
        montant_ttc=$7, tva=$8, notes=$9, paiement=$10, carte=$11, livraison=$12, reglement=$13, montant_debite=$14, numero_facture=$15, date_paiement=$16, reglement_saisi=TRUE, updated_at=NOW() WHERE id=$17`, [...v, req.params.id]);
@@ -1932,7 +1932,7 @@ app.get('/synthese', requireAuth, async (req, res) => {
     SELECT e.nom AS entite, EXTRACT(MONTH FROM o.date_op)::int AS mois,
       SUM(CASE WHEN o.type='recette' THEN o.montant_ttc ELSE 0 END) AS recettes,
       SUM(CASE WHEN o.type='depense' THEN o.montant_ttc ELSE 0 END) AS depenses
-    FROM entites e LEFT JOIN operations o ON o.entite_id = e.id AND EXTRACT(YEAR FROM o.date_op) = $1
+    FROM entites e LEFT JOIN operations o ON o.entite_id = e.id AND EXTRACT(YEAR FROM o.date_op) = $1 AND NOT o.perso
     GROUP BY e.nom, mois ORDER BY e.nom, mois`, [annee]);
   const parEntite = {};
   for (const r of rows) {
@@ -2193,6 +2193,7 @@ app.get('/resultat', requireAdmin, async (req, res) => {
       SUM(o.montant_ttc - COALESCE(o.tva, 0)) AS ht
     FROM operations o LEFT JOIN categories c ON c.id = o.categorie_id
       JOIN p ON p.id = COALESCE(o.entite_id, 0) AND o.date_op BETWEEN p.debut AND p.fin
+    WHERE NOT o.perso
     GROUP BY 1, 2, 3`, P);
   // Mouvements bancaires de l'exercice sans opération (pas encore rapprochés) : non compris, signalés à part.
   const { rows: nr } = await pool.query(`${cte}
@@ -2243,7 +2244,7 @@ const MOTIFS_ENTITES = [
 app.get('/intergroup', requireAdmin, async (req, res) => {
   const { entites } = await refs();
   const parNom = Object.fromEntries(entites.map((e) => [e.nom, e.id]));
-  const nom = (id) => (id === -1 ? 'Associé (avance en compte courant)' : (entites.find((e) => e.id === id) || {}).nom || '?');
+  const nom = (id) => (id === -1 ? 'Associé (compte courant)' : (entites.find((e) => e.id === id) || {}).nom || '?');
   const mvts = [];
   // 1. Dépense / recette d'une société passée par le compte bancaire d'une autre.
   const { rows: croises } = await pool.query(`SELECT o.id, o.type, o.date_op, o.tiers, o.libelle, o.montant_ttc, o.entite_id, c.entite_id AS cpt_entite,
@@ -2260,6 +2261,17 @@ app.get('/intergroup', requireAdmin, async (req, res) => {
     WHERE paiement LIKE 'Avance CC%' AND type = 'depense' AND entite_id IS NOT NULL`);
   for (const o of cc) mvts.push({ date: o.date_op, nature: 'Avance en compte courant', texte: o.tiers || o.libelle,
     debiteur: o.entite_id, creancier: -1, montant: Number(o.montant_ttc), href: `/operations/${o.id}/edit`, ref: `n° ${o.id}` });
+  // 2 bis. Dépense personnelle payée par une société : l'associé doit la somme à la société.
+  const { rows: perso } = await pool.query(`SELECT id, date_op, tiers, libelle, montant_ttc, entite_id FROM operations
+    WHERE perso AND type = 'depense' AND entite_id IS NOT NULL`);
+  for (const o of perso) mvts.push({ date: o.date_op, nature: 'Dépense personnelle payée par la société', texte: o.tiers || o.libelle,
+    debiteur: -1, creancier: o.entite_id, montant: Number(o.montant_ttc), href: `/operations/${o.id}/edit`, ref: `n° ${o.id}` });
+  // 2 ter. Remboursement par l'associé : virement reçu à son nom (sans opération rattachée).
+  const { rows: rembs } = await pool.query(`SELECT l.id, l.date_op, l.libelle, l.montant, c.entite_id, c.banque, c.numero, c.id AS compte_id
+    FROM lignes l JOIN comptes c ON c.id = l.compte_id WHERE c.entite_id IS NOT NULL AND l.operation_id IS NULL AND l.montant > 0
+      AND l.libelle ~* '(EMMANUEL\\s+NIZARD|NIZARD\\s+EMMANUEL|M\\.?\\s+NIZARD)'`);
+  for (const l of rembs) mvts.push({ date: l.date_op, nature: "Remboursement de l'associé", texte: `${l.libelle} (${l.banque} …${l.numero || '?'})`,
+    debiteur: l.entite_id, creancier: -1, montant: Number(l.montant), href: `/rapprochement?compte=${l.compte_id}`, ref: 'relevé' });
   // 3. Virements entre comptes du groupe (libellé citant une autre société), sans opération rattachée.
   const { rows: virs } = await pool.query(`SELECT l.id, l.date_op, l.libelle, l.montant, c.entite_id, c.banque, c.numero, c.id AS compte_id
     FROM lignes l JOIN comptes c ON c.id = l.compte_id WHERE c.entite_id IS NOT NULL AND l.operation_id IS NULL AND l.note_frais_id IS NULL

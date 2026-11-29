@@ -201,6 +201,9 @@
       </div>
     </div>
     </div></fieldset>
+    <label class="wide case-perso"><input type="checkbox" name="perso" value="1" <%= op.perso ? 'checked' : '' %>>
+      <span><strong>Dépense personnelle</strong> payée par erreur avec un moyen de paiement de la société, à rembourser par l'associé
+      <small class="muted">(hors compte de résultat et TVA ; suivie dans Intergroup)</small></span></label>
     <label class="wide">Notes<textarea name="notes" rows="2"><%= op.notes || '' %></textarea></label>
     <div class="wide actions">
       <button>Enregistrer</button>

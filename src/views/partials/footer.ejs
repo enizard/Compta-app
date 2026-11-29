@@ -60,5 +60,10 @@
   // Bouton « Choisir un dossier » : même filtre sur les fichiers du dossier choisi.
   function fichiersDossier(input) { return [...input.files].filter((f) => EXT_DEPOT.test(f.name) && !f.name.startsWith('.')); }
 </script>
+<script>
+  // Retour arrière sur téléphone : le navigateur réaffiche la page gardée en mémoire (avec par exemple un ticket
+  // déjà validé encore listé). On la recharge pour montrer l'état à jour.
+  window.addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });
+</script>
 </body>
 </html>

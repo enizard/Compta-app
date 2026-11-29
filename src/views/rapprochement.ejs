@@ -144,7 +144,8 @@
   <small class="muted">— pour les mouvements sans ticket (frais bancaires, virements, prélèvements…), avec la catégorie proposée.</small></p>
 <% } %>
 
-<h2>Relevés importés</h2>
+<h2>Relevés importés — <%= compte.libelle %> <small class="muted">(<%= releves.length %>)</small></h2>
+<p class="muted"><small>Seulement ceux de ce compte : choisissez un autre compte en haut pour voir les siens. Le tableau de couverture, lui, montre tous les comptes.</small></p>
 <table>
   <thead><tr><th>Fichier</th><th>Période</th><th class="r">Lignes</th><th class="r">Total mouvements</th><th></th></tr></thead>
   <tbody>

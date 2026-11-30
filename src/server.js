@@ -302,7 +302,9 @@ async function relireReleve(releveId, userId) {
   const ids = r.lot_id ? (await pool.query('SELECT id FROM releves WHERE lot_id=$1', [r.lot_id])).rows.map((x) => x.id) : [releveId];
   const hash = crypto.createHash('sha256').update(r.data).digest('hex');
   if (r.lot_id) await pool.query('UPDATE lots SET hash=NULL WHERE id=$1', [r.lot_id]);
-  const lot = await pool.query('INSERT INTO lots (nom, created_by, hash) VALUES ($1,$2,$3) RETURNING id', [r.nom, userId, hash]);
+  // Le fichier est gardé sur le lot : la relecture reprend toute seule si l'application redémarre.
+  const lot = await pool.query('INSERT INTO lots (nom, created_by, hash, data, mimetype) VALUES ($1,$2,$3,$4,$5) RETURNING id',
+    [r.nom, userId, hash, r.data, r.mimetype]);
   await sauverLiens(ids, lot.rows[0].id);
   await pool.query('DELETE FROM releves WHERE id = ANY($1)', [ids]);
   mettreEnFile(lot.rows[0].id, { originalname: r.nom, mimetype: r.mimetype, buffer: r.data }, userId);
@@ -1771,6 +1773,9 @@ app.post('/lignes/:id/associer', requireAuth, async (req, res) => {
   const { rows } = await pool.query('SELECT compte_id FROM lignes WHERE id=$1', [req.params.id]);
   try {
     await pool.query('UPDATE lignes SET operation_id=$1 WHERE id=$2', [Number(req.body.operation_id), req.params.id]);
+    // Montant différent (facture en devise, frais…) : le montant débité est celui du relevé.
+    await pool.query(`UPDATE operations o SET montant_debite = ABS(l.montant) FROM lignes l WHERE l.id=$1 AND o.id=l.operation_id
+      AND o.montant_debite IS NULL AND ABS(o.montant_ttc - ABS(l.montant)) > 0.01`, [req.params.id]);
     // Rapprochée avec la banque : réglée (statut inconnu ou non réglé), à la date du relevé.
     await pool.query(`UPDATE operations o SET reglement='Réglé', date_paiement=COALESCE(o.date_paiement, l.date_op), updated_at=NOW()
       FROM lignes l WHERE l.id=$1 AND o.id=l.operation_id AND (o.reglement IS NULL OR o.reglement='Non réglé')`, [req.params.id]);

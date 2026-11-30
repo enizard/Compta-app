@@ -2191,6 +2191,22 @@ setTimeout(async () => {
         console.log('Loyer T1 2026 rapproché (ligne ' + lg[0].id + ')');
       }
     }
+    // Rent A Car 1283 (373,76 €) : payée en 3 lignes (176,20 € puis caution 1 970,56 € débitée / 1 773,00 € restituée).
+    // Les écritures automatiques de ces lignes faisaient doublon : supprimées ; plus d'écriture automatique pour Rent A Car.
+    if (!(await pool.query("SELECT 1 FROM app_config WHERE cle='rentacar_1283'")).rows[0]) {
+      const { rows: ok } = await pool.query("SELECT 1 FROM operations WHERE id=1283 AND montant_ttc=373.76 AND tiers ILIKE '%rent a car%'");
+      if (ok[0]) {
+        const { rows: fr } = await pool.query('SELECT DISTINCT fournisseur_id FROM lignes WHERE id IN (2743,2758,2759) AND fournisseur_id IS NOT NULL');
+        await pool.query(`UPDATE lignes SET operation_id=NULL WHERE id IN (2743,2758,2759) AND libelle ILIKE '%RENT A CAR%'`);
+        await pool.query(`DELETE FROM operations WHERE id IN (152,153,154) AND justif_data IS NULL AND tiers ILIKE '%rent a car%'
+          AND NOT EXISTS (SELECT 1 FROM lignes x WHERE x.operation_id = operations.id)`);
+        await pool.query("UPDATE lignes SET operation_id=1283 WHERE id=2743 AND NOT EXISTS (SELECT 1 FROM lignes WHERE operation_id=1283)");
+        await pool.query("UPDATE lignes SET ignoree=TRUE WHERE id IN (2758,2759)");
+        await pool.query("UPDATE operations SET paiement='CB CIC', reglement='Réglé', reglement_saisi=TRUE, date_paiement='2026-01-23', updated_at=NOW() WHERE id=1283");
+        for (const f of fr) await pool.query("UPDATE fournisseurs SET mode='scan', recup_annuelle=FALSE, ecriture_auto=FALSE WHERE id=$1", [f.fournisseur_id]);
+      }
+      await pool.query("INSERT INTO app_config (cle, valeur) VALUES ('rentacar_1283', '1') ON CONFLICT DO NOTHING");
+    }
     // Amroodlabs 1543 / 1560 : on garde les deux factures séparées (1411, 1414) et on supprime la saisie groupée 1379.
     if (!(await pool.query("SELECT 1 FROM app_config WHERE cle='amroodlabs_2'")).rows[0]
       && (await pool.query("SELECT 1 FROM app_config WHERE cle='amroodlabs_1'")).rows[0]) {

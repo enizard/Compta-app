@@ -1902,6 +1902,29 @@ const SQL_INCOMPLETS = `SELECT r.id, r.nom, r.compte_id, r.periode_debut, r.peri
   FROM releves r JOIN comptes c ON c.id = r.compte_id LEFT JOIN lots lo ON lo.id = r.lot_id
   WHERE r.periode_debut IS NOT NULL AND r.data IS NOT NULL AND c.nature <> 'carte'
     AND (r.ecart_soldes IS NOT NULL OR r.solde_fin IS NULL OR r.solde_debut IS NULL OR lo.erreur LIKE 'Lecture impossible%')`;
+// Tickets de caisse en attente de rapprochement, sans mention manuscrite (société, paiement, invités).
+app.get('/admin/tickets-sans-mention', requireAdmin, async (req, res) => {
+  const { rows } = await pool.query(`SELECT o.id, o.date_op::text AS date, o.tiers, o.libelle, c.nom AS categorie, o.montant_ttc, e.nom AS entite,
+      o.paiement, o.invites, o.objet, o.note_tampon, o.notes
+    FROM operations o LEFT JOIN categories c ON c.id = o.categorie_id LEFT JOIN entites e ON e.id = o.entite_id
+    WHERE o.type = 'depense' AND o.type_document = 'ticket' AND NOT o.perso AND o.note_frais_id IS NULL AND o.compense_avec IS NULL
+      AND COALESCE(o.paiement, '') NOT IN ('Avance CC', 'Note de frais')
+      AND NOT EXISTS (SELECT 1 FROM lignes x WHERE x.operation_id = o.id)
+      AND NOT COALESCE(o.doc_a_societe, FALSE) AND NOT COALESCE(o.doc_a_paiement, FALSE) AND NOT COALESCE(o.doc_a_invites, FALSE)
+    ORDER BY o.date_op`);
+  res.json(rows);
+});
+// Applique « Réglé, Avance CC, LMF » et la mention donnée (repas : invités/objet ; autres : note sur le ticket).
+app.post('/admin/tickets-avance-cc', requireAdmin, async (req, res) => {
+  const b = req.body || {};
+  const ids = (k) => String(b[k] || '').split(/[^0-9]+/).map(Number).filter(Boolean);
+  const lmf = (await pool.query("SELECT id FROM entites WHERE nom='LMF'")).rows[0].id;
+  const base = `entite_id=$2, paiement='Avance CC', reglement='Réglé', reglement_saisi=TRUE, date_paiement=COALESCE(date_paiement, date_op), updated_at=NOW()`;
+  const r1 = await pool.query(`UPDATE operations SET ${base}, invites=$3, objet=$4 WHERE id = ANY($1)`, [ids('repas'), lmf, b.invites, b.objet]);
+  const r2 = await pool.query(`UPDATE operations SET ${base}, note_tampon=$3 WHERE id = ANY($1)`, [ids('courses'), lmf, b.note]);
+  for (const id of [...ids('repas'), ...ids('courses')]) await tamponner(id, libPaiement);
+  res.json({ repas: r1.rowCount, courses: r2.rowCount });
+});
 app.get('/admin/releves/incomplets', requireAdmin, async (req, res) => res.json((await pool.query(SQL_INCOMPLETS + ' ORDER BY r.id')).rows));
 app.post('/admin/releves/relire-incomplets', requireAdmin, async (req, res) => {
   const ids = [].concat((req.body || {}).id || []).map(Number).filter(Boolean);

@@ -83,7 +83,7 @@ async function rapprocher() {
 
   // 2) Lignes de mouvement ↔ opérations saisies (tickets, factures).
   const { rows: lignes } = await pool.query(`
-    SELECT l.id, l.montant, l.date_op, c.nature, c.banque, c.entite_id
+    SELECT l.id, l.montant, l.date_op, l.libelle, c.nature, c.banque, c.entite_id
     FROM lignes l JOIN comptes c ON c.id = l.compte_id
     WHERE l.operation_id IS NULL AND l.total_carte IS NULL AND NOT l.ignoree AND l.note_frais_id IS NULL AND NOT l.intergroup
     ORDER BY l.date_op`);
@@ -232,6 +232,8 @@ async function paiementDepuisDocument(r) {
 // Moyen de paiement attendu pour une ligne d'un compte donné.
 function paiementAttendu(c) {
   if (c.nature === 'carte') return c.banque === 'AMEX' ? 'AMEX' : 'CB CIC';
+  // Carte à débit immédiat : le paiement apparaît directement sur le compte (« PAIEMENT CB … »).
+  if (/^PAIEMENT CB\b/i.test(c.libelle || '')) return 'CB CIC';
   return 'Virement / prélèvement CIC';
 }
 
@@ -241,7 +243,7 @@ function ecarts(op, compte, nomsEntites) {
   if (op.entite_id && compte.entite_id && op.entite_id !== compte.entite_id) {
     e.push(`société saisie « ${nomsEntites[op.entite_id] || '?'} », le relevé indique « ${nomsEntites[compte.entite_id] || '?'} »`);
   }
-  const attendu = paiementAttendu(compte);
+  const attendu = paiementAttendu({ ...compte, libelle: op.ligne_libelle || compte.libelle });
   const okCompte = compte.nature === 'compte' && ['Virement / prélèvement CIC', 'Autre'].includes(op.paiement);
   if (op.paiement && op.paiement !== attendu && !okCompte) {
     e.push(`paiement saisi « ${op.paiement} », le relevé indique « ${attendu} »`);
@@ -260,7 +262,10 @@ async function candidats(l, jours, strict = true) {
       filtre += l.banque === 'AMEX' ? "AND (o.paiement = 'AMEX' OR o.paiement IS NULL)" : "AND (o.paiement = 'CB CIC' OR o.paiement IS NULL)";
     } else {
       // Sur le compte courant : pas les achats payés par carte (ils sont dans le relevé de carte) ni les avances en compte courant.
-      filtre += "AND (o.paiement IS NULL OR o.paiement NOT IN ('CB CIC','AMEX','Avance CC','Note de frais')) AND o.note_frais_id IS NULL";
+      // (sauf carte à débit immédiat : « PAIEMENT CB … » directement sur le compte).
+      filtre += /^PAIEMENT CB\b/i.test(l.libelle || '')
+        ? "AND (o.paiement IS NULL OR o.paiement NOT IN ('AMEX','Avance CC','Note de frais')) AND o.note_frais_id IS NULL"
+        : "AND (o.paiement IS NULL OR o.paiement NOT IN ('CB CIC','AMEX','Avance CC','Note de frais')) AND o.note_frais_id IS NULL";
     }
   }
   const { rows } = await pool.query(`
@@ -280,7 +285,7 @@ async function candidats(l, jours, strict = true) {
 // Corrige l'opération rapprochée selon le relevé (société du compte, moyen de paiement).
 async function corrigerDepuisLigne(ligneId) {
   const { rows } = await pool.query(
-    `SELECT l.operation_id, c.entite_id, c.nature, c.banque FROM lignes l JOIN comptes c ON c.id = l.compte_id WHERE l.id=$1`, [ligneId]);
+    `SELECT l.operation_id, l.libelle, c.entite_id, c.nature, c.banque FROM lignes l JOIN comptes c ON c.id = l.compte_id WHERE l.id=$1`, [ligneId]);
   const r = rows[0];
   if (!r || !r.operation_id) return;
   await pool.query('UPDATE operations SET entite_id = COALESCE($1, entite_id), paiement = $2, updated_at = NOW() WHERE id = $3',

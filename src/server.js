@@ -1727,10 +1727,10 @@ app.get('/rapprochement', requireAuth, async (req, res) => {
     if (!l.operation_id && !l.note_frais_id && !l.total_carte && !l.ignoree) {
       // Suggestions (même montant, ±45 jours), y compris celles dont la société ou le paiement saisis diffèrent.
       const ctx = { ...l, nature: cpt.nature, banque: cpt.banque, entite_id: cpt.entite_id };
-      l.suggestions = (await releves.candidats(ctx, 45, false)).map((o) => ({ ...o, ecarts: releves.ecarts(o, cpt, nomsEntites) }))
+      l.suggestions = (await releves.candidats(ctx, 45, false)).map((o) => ({ ...o, ecarts: releves.ecarts({ ...o, ligne_libelle: l.libelle }, cpt, nomsEntites) }))
         .sort((x, y) => x.ecarts.length - y.ecarts.length || x.ecart - y.ecart);
     } else if (l.operation_id && !l.ecart_accepte) {
-      l.ecarts = releves.ecarts({ entite_id: l.op_entite_id, paiement: l.op_paiement }, cpt, nomsEntites);
+      l.ecarts = releves.ecarts({ entite_id: l.op_entite_id, paiement: l.op_paiement, ligne_libelle: l.libelle }, cpt, nomsEntites);
     }
   }
   const { rows: rels } = await pool.query(

@@ -134,7 +134,8 @@ function buildFilters(q) {
   // Avoir déduit d'une autre opération : rapproché quand celle-ci l'est.
   const rappro = '(EXISTS (SELECT 1 FROM lignes x WHERE x.operation_id = o.id) OR EXISTS (SELECT 1 FROM lignes x WHERE x.note_frais_id = o.note_frais_id) OR EXISTS (SELECT 1 FROM lignes x WHERE x.operation_id = o.compense_avec))';
   if (q.rappro === 'oui') where.push(rappro);
-  else if (q.rappro === 'non' || q.rappro === 'avenir') where.push(`NOT ${rappro} AND COALESCE(o.paiement, '') NOT LIKE 'Avance CC%'`);
+  // Facture dans une note de frais : elle se rapproche via la note (remboursement), pas directement avec le relevé.
+  else if (q.rappro === 'non' || q.rappro === 'avenir') where.push(`NOT ${rappro} AND COALESCE(o.paiement, '') NOT LIKE 'Avance CC%' AND o.note_frais_id IS NULL`);
   else if (q.rappro === 'cc') where.push(`NOT ${rappro} AND o.paiement LIKE 'Avance CC%'`);
   if (q.conformite === 'a_completer') where.push(SQL_A_COMPLETER);
   if (q.q) { params.push(`%${q.q}%`); where.push(`(o.libelle ILIKE $${params.length} OR o.tiers ILIKE $${params.length} OR o.numero_facture ILIKE $${params.length}

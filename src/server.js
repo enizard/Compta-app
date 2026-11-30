@@ -1382,16 +1382,26 @@ app.post('/admin/destinations', requireAdmin, async (req, res) => {
 // Pour chaque compte : fin du dernier relevé chargé. Un relevé est « à aller chercher » quand le mois écoulé
 // n'est pas couvert (dernier relevé terminé avant le 1er du mois en cours, à 3 jours près).
 async function couvertureComptes() {
-  const { rows } = await pool.query(`SELECT c.id, c.banque, c.nature, c.numero, c.entite_id, e.nom AS entite, MAX(r.periode_fin) AS fin
-    FROM comptes c LEFT JOIN entites e ON e.id = c.entite_id JOIN releves r ON r.compte_id = c.id
-    WHERE r.periode_fin IS NOT NULL GROUP BY c.id, e.nom`);
-  const auj = new Date(), debutMois = new Date(auj.getFullYear(), auj.getMonth(), 1);
-  const limite = new Date(debutMois.getTime() - 3 * 864e5);
+  // Fin de chaque relevé : la période lue, ou la date d'arrêté du nom de fichier CIC (« … au 2026-11-02.pdf ») si elle est plus tardive.
+  const { rows: rels } = await pool.query(`SELECT r.compte_id, GREATEST(r.periode_fin,
+      CASE WHEN r.nom ~ 'au \\d{4}-\\d{2}-\\d{2}' THEN substring(r.nom from 'au (\\d{4}-\\d{2}-\\d{2})')::date END) AS fin
+    FROM releves r WHERE r.periode_fin IS NOT NULL OR r.nom ~ 'au \\d{4}-\\d{2}-\\d{2}'`);
+  const { rows } = await pool.query(`SELECT c.id, c.banque, c.nature, c.numero, c.entite_id, e.nom AS entite
+    FROM comptes c LEFT JOIN entites e ON e.id = c.entite_id`);
+  const auj = Date.now();
   rows.forEach((c) => {
+    const fins = [...new Set(rels.filter((r) => r.compte_id === c.id && r.fin).map((r) => r.fin.getTime()))].sort((a, b) => a - b);
+    c.fin = fins.length ? new Date(fins[fins.length - 1]) : null;
+    // Rythme du compte : écart habituel entre deux relevés (médiane), un mois par défaut.
+    const ecarts = fins.slice(1).map((f, k) => f - fins[k]).filter((x) => x > 10 * 864e5).sort((a, b) => a - b);
+    const rythme = ecarts.length ? ecarts[Math.floor(ecarts.length / 2)] : 30.5 * 864e5;
+    // Prochain relevé attendu = fin du dernier + rythme ; disponible quelques jours après (5 jours).
+    c.prochain = c.fin ? new Date(c.fin.getTime() + rythme) : null;
+    c.disponible = c.prochain ? new Date(c.prochain.getTime() + 5 * 864e5) : null;
     c.libelle = `${c.banque === 'AMEX' ? 'Carte AMEX' : c.nature === 'carte' ? 'Carte ' + c.banque : 'Compte ' + c.banque} …${c.numero || '?'}${c.entite ? ' — ' + c.entite : ''}`;
-    c.aChercher = c.fin < limite;
+    c.aChercher = !!c.disponible && auj > c.disponible.getTime();
   });
-  return rows;
+  return rows.filter((c) => c.fin);
 }
 // Opération pas encore sur un relevé chargé : sa date est après la fin du dernier relevé du compte qui doit la payer.
 function releveAVenir(o, comptes) {

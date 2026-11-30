@@ -120,7 +120,7 @@
       <td class="<%= reg === 'Réglé' ? 'pos' : reg === 'Non réglé' ? 'neg' : 'warn' %>"><%= reg === 'Réglé' ? '✓ Réglé' : reg === 'Non réglé' ? 'Non réglé' : reg %></td>
       <% const avanceCC = /^Avance CC/.test(o.paiement || ''); %>
       <% if (o.compense_avec && !o.rapprochee) { %>
-      <td class="<%= o.compense_rapprochee ? 'pos' : 'muted' %>" style="white-space:nowrap" title="Déduit de l'opération n° <%= o.compense_avec %><%= o.compense_rapprochee ? ', elle-même rapprochée' : '' %>"><a href="/operations/<%= o.compense_avec %>/edit"><%= o.compense_rapprochee ? '✓ ' : '' %>Déduit (n° <%= o.compense_avec %>)</a></td>
+      <td class="<%= o.compense_rapprochee ? 'pos' : 'muted' %>" style="white-space:nowrap" title="<%= Number(o.montant_ttc) < 0 ? 'Déduit de' : 'Réglée avec' %> l'opération n° <%= o.compense_avec %><%= o.compense_rapprochee ? ', elle-même rapprochée' : '' %>"><a href="/operations/<%= o.compense_avec %>/edit"><%= o.compense_rapprochee ? '✓ ' : '' %><%= Number(o.montant_ttc) < 0 ? 'Déduit' : 'Réglée avec' %> (n° <%= o.compense_avec %>)</a></td>
       <% } else if (o.note_frais_id && !o.rapprochee) { %>
       <td class="<%= o.ndf_payee ? 'pos' : 'warn' %>" style="white-space:nowrap" title="Dans la note de frais n° <%= o.note_frais_id %><%= o.ndf_benef ? ' (' + o.ndf_benef + ')' : '' %><%= o.ndf_payee ? ', remboursée' : ', pas encore remboursée' %>"><a href="/notes-frais/<%= o.note_frais_id %>"><%= o.ndf_payee ? '✓ Note de frais' : 'Note de frais' %></a></td>
       <% } else if (o.avenir) { %>

@@ -2172,6 +2172,27 @@ setTimeout(async () => {
         console.log('Loyer T1 2026 rapproché (ligne ' + lg[0].id + ')');
       }
     }
+    // Factures Amroodlabs (USD) : rapprochées des virements CIC SaN, montant débité en € (au cours du virement,
+    // réparti au prorata quand un virement règle deux factures). Une seule fois.
+    if (!(await pool.query("SELECT 1 FROM app_config WHERE cle='amroodlabs_1'")).rows[0]) {
+      const liens = [[1421, 3309, 5120.24], [1395, 3284, 8165.67], [1390, 3083, 7500.51], [1379, 2092, 12370.85],
+        [1401, 2909, 6934.63], [1350, 3242, 6700.21], [1351, 2970, 6798.12]];
+      for (const [op, ligne, eur] of liens) {
+        const { rowCount } = await pool.query(`UPDATE lignes SET operation_id=$1 WHERE id=$2 AND operation_id IS NULL
+          AND libelle ILIKE '%AMROOD%' AND NOT EXISTS (SELECT 1 FROM lignes WHERE operation_id=$1)`, [op, ligne]);
+        if (rowCount) await pool.query(`UPDATE operations o SET montant_debite=$2, reglement='Réglé', reglement_saisi=TRUE,
+          date_paiement=l.date_op, updated_at=NOW() FROM lignes l WHERE o.id=$1 AND l.operation_id=o.id`, [op, eur]);
+      }
+      // Seconde facture d'un même virement : réglée avec la première.
+      for (const [op, avec, eur] of [[1394, 1395, 4813.69], [1391, 1390, 5800.80]]) {
+        await pool.query(`UPDATE operations o SET compense_avec=$2, montant_debite=$3, reglement='Réglé', reglement_saisi=TRUE,
+          date_paiement=(SELECT date_paiement FROM operations WHERE id=$2), updated_at=NOW() WHERE o.id=$1 AND o.compense_avec IS NULL
+          AND o.tiers ILIKE '%amrood%'`, [op, avec, eur]);
+      }
+      // Facture 1429 payée en deux virements (7 086,72 + 720 USD) : le second virement est le complément.
+      await pool.query("UPDATE lignes SET ignoree=TRUE WHERE id=3241 AND operation_id IS NULL AND libelle ILIKE '%AMROOD%'");
+      await pool.query("INSERT INTO app_config (cle, valeur) VALUES ('amroodlabs_1', '1') ON CONFLICT DO NOTHING");
+    }
     await pool.query("UPDATE operations SET compense_avec=1400 WHERE id=1402 AND compense_avec IS NULL AND montant_ttc = -1262.45 AND EXISTS (SELECT 1 FROM operations WHERE id=1400)");
     const { rows: rep } = await pool.query("SELECT 1 FROM app_config WHERE cle='facturettes_doublons_1'");
     if (!rep[0]) {

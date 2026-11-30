@@ -2172,6 +2172,23 @@ setTimeout(async () => {
         console.log('Loyer T1 2026 rapproché (ligne ' + lg[0].id + ')');
       }
     }
+    // Amroodlabs 1543 / 1560 : on garde les deux factures séparées (1411, 1414) et on supprime la saisie groupée 1379.
+    if (!(await pool.query("SELECT 1 FROM app_config WHERE cle='amroodlabs_2'")).rows[0]
+      && (await pool.query("SELECT 1 FROM app_config WHERE cle='amroodlabs_1'")).rows[0]) {
+      const { rows: g } = await pool.query("SELECT 1 FROM operations WHERE id=1379 AND tiers ILIKE '%amrood%' AND montant_ttc=14416");
+      if (g[0]) {
+        await pool.query('UPDATE lignes SET operation_id=NULL WHERE operation_id=1379');
+        await pool.query('DELETE FROM operations WHERE id=1379');
+      }
+      const { rowCount } = await pool.query("UPDATE lignes SET operation_id=1411 WHERE id=2092 AND operation_id IS NULL AND libelle ILIKE '%AMROOD%'");
+      if (rowCount) {
+        await pool.query(`UPDATE operations SET montant_debite=7337.04, reglement='Réglé', reglement_saisi=TRUE, date_paiement='2026-04-28', updated_at=NOW()
+          WHERE id=1411 AND tiers ILIKE '%amrood%'`);
+        await pool.query(`UPDATE operations SET compense_avec=1411, montant_debite=5033.81, reglement='Réglé', reglement_saisi=TRUE,
+          date_paiement='2026-04-28', updated_at=NOW() WHERE id=1414 AND tiers ILIKE '%amrood%'`);
+      }
+      await pool.query("INSERT INTO app_config (cle, valeur) VALUES ('amroodlabs_2', '1') ON CONFLICT DO NOTHING");
+    }
     // Factures Amroodlabs (USD) : rapprochées des virements CIC SaN, montant débité en € (au cours du virement,
     // réparti au prorata quand un virement règle deux factures). Une seule fois.
     if (!(await pool.query("SELECT 1 FROM app_config WHERE cle='amroodlabs_1'")).rows[0]) {

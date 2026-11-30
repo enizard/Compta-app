@@ -178,7 +178,9 @@ Extrais TOUTES les lignes de mouvement de cette page. Réponds UNIQUEMENT en JSO
   "total_carte": "CB CIC" | "AMEX" | null,
   "categorie": string|null    // une valeur EXACTE de : ${JSON.stringify(categories)}, ou null
 } ],
-  "fin_de_page_section": "compte" | "carte" }
+  "fin_de_page_section": "compte" | "carte",
+  "solde_debut": number|null,  // « ancien solde » / « solde au … » imprimé en tête de cette page (relevé de compte), sinon null
+  "solde_fin": number|null }   // « nouveau solde » / « solde au … » de fin de période imprimé sur cette page, sinon null (pas les reports de page)
 IMPORTANT — détail de carte à débit différé : un extrait de compte CIC contient souvent, après les mouvements du compte,` +
   ` une section de DÉTAIL des paiements d'une carte (titres du type "Détail des opérations carte", "Relevé carte n°…",` +
   ` "Carte n° XXXX", "Opérations carte du … au …"). Ces paiements ne sont PAS débités un par un sur le compte :` +
@@ -190,6 +192,8 @@ IMPORTANT — détail de carte à débit différé : un extrait de compte CIC co
 - N'inclus PAS les lignes de solde (ancien/nouveau solde), de totaux de colonnes ou de section, de report, ni les sous-totaux.
 - "total_carte" : uniquement pour une ligne "section": "compte" qui est le débit global d'une carte` +
   ` (ex. "RELEVE CARTE …", "FACTURE CARTE …", "CARTE X1234 DEBIT DIFFERE" → "CB CIC" ; prélèvement "AMERICAN EXPRESS" → "AMEX"). Sinon null.
+- Lis la page ligne par ligne jusqu'en bas : n'oublie AUCUNE ligne, y compris les dernières de la page et les montants en devise.
+- Signe : regarde la colonne (Débit → négatif, Crédit → positif), pas le libellé.${ctx.relecture ? `\nATTENTION : une première lecture de ce relevé était incomplète ou fausse (${ctx.relecture}). Relis très attentivement chaque ligne et chaque colonne.` : ''}
 - Montants : nombres décimaux avec un point. Si la page ne contient aucune ligne, renvoie { "lignes": [], "fin_de_page_section": "compte" }.`;
 }
 
@@ -214,7 +218,8 @@ async function extraireLignes(buffer, mimetype, ctx, categories) {
       total_carte: l.section === 'carte' ? null : (['CB CIC', 'AMEX'].includes(l.total_carte) ? l.total_carte : null),
       categorie: categories.includes(l.categorie) ? l.categorie : null,
     }));
-  return { lignes, finSection: out.fin_de_page_section === 'carte' ? 'carte' : 'compte' };
+  const num = (v) => (v === null || v === undefined || v === '' || Number.isNaN(Number(v)) ? null : Number(v));
+  return { lignes, finSection: out.fin_de_page_section === 'carte' ? 'carte' : 'compte', soldeDebut: num(out.solde_debut), soldeFin: num(out.solde_fin) };
 }
 
 // Découpe un PDF en pages individuelles (chaque page devient un PDF d'une page).

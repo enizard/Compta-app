@@ -233,6 +233,82 @@ async function controlerSoldes(releveId) {
   return ecart;
 }
 
+// Lecture de toutes les pages (en mémoire). Une page en erreur est relue jusqu'à 3 fois.
+async function lirePagesReleve(pages, info, cats, estCarte, relecture, lotId) {
+  const res = [];
+  const erreurs = [];
+  let soldeDebut = null, soldeFin = null;
+  let ctx = { ...info, sectionPrecedente: estCarte ? 'carte' : 'compte', carteNumero: null, relecture };
+  for (const p of pages) {
+    let lu = null, err = null;
+    for (let essai = 0; essai < 3 && !lu; essai++) {
+      try { lu = await extraireLignes(p.buf, p.type, ctx, cats); } catch (e) { err = e; }
+    }
+    if (!lu) { console.error(`Lot ${lotId} page ${p.page} :`, err && err.message); erreurs.push(`page ${p.page}`); }
+    else {
+      const duCompte = [], parCarte = {};
+      for (const l of lu.lignes) {
+        if (estCarte || l.section !== 'carte') { duCompte.push(l); continue; }
+        const num = l.carte_numero || ctx.carteNumero || 'carte';
+        (parCarte[num] = parCarte[num] || []).push(l);
+        ctx.carteNumero = l.carte_numero || ctx.carteNumero;
+      }
+      res.push({ page: p.page, duCompte, parCarte });
+      if (soldeDebut === null && lu.soldeDebut !== null) soldeDebut = lu.soldeDebut;
+      if (lu.soldeFin !== null) soldeFin = lu.soldeFin;
+      ctx = { ...ctx, sectionPrecedente: lu.finSection };
+    }
+    if (!relecture) await pool.query('UPDATE lots SET pages_traitees = pages_traitees + 1 WHERE id=$1', [lotId]);
+  }
+  return { res, erreurs, soldeDebut, soldeFin };
+}
+
+// Écart entre les soldes imprimés et les mouvements du compte lus (null si les soldes sont inconnus).
+function ecartLecture(lecture, info) {
+  const d = info.solde_debut ?? lecture.soldeDebut, f = info.solde_fin ?? lecture.soldeFin;
+  if (d === null || d === undefined || f === null || f === undefined) return null;
+  const total = lecture.res.reduce((t, p) => t + p.duCompte.reduce((u, l) => u + l.montant, 0), 0);
+  return Math.round((f - d - total) * 100) / 100;
+}
+
+// Liens saisis à la main sur les lignes d'un relevé relu (rapprochements, lignes ignorées, intergroup…) :
+// gardés avant la relecture et remis sur les mêmes lignes (même compte, date, montant) après.
+async function sauverLiens(releveIds, lotId) {
+  const { rows } = await pool.query(`SELECT compte_id, date_op::text AS date_op, montant, operation_id, ignoree, ecart_accepte, intergroup_refuse,
+      note_frais_id, hors_destination FROM lignes WHERE releve_id = ANY($1)
+      AND (operation_id IS NOT NULL OR ignoree OR ecart_accepte OR intergroup_refuse OR note_frais_id IS NOT NULL OR hors_destination IS NOT NULL)`, [releveIds]);
+  if (rows.length) await pool.query('INSERT INTO app_config (cle, valeur) VALUES ($1,$2) ON CONFLICT (cle) DO UPDATE SET valeur=$2', [`liens_lot_${lotId}`, JSON.stringify(rows)]);
+}
+async function remettreLiens(lotId) {
+  const { rows } = await pool.query('DELETE FROM app_config WHERE cle=$1 RETURNING valeur', [`liens_lot_${lotId}`]);
+  if (!rows[0]) return;
+  for (const l of JSON.parse(rows[0].valeur)) {
+    try {
+      await pool.query(`UPDATE lignes SET operation_id = COALESCE(operation_id, $4), ignoree = ignoree OR $5, ecart_accepte = ecart_accepte OR $6,
+          intergroup_refuse = intergroup_refuse OR $7, intergroup = intergroup AND NOT $7, note_frais_id = COALESCE(note_frais_id, $8),
+          hors_destination = COALESCE(hors_destination, $9)
+        WHERE id = (SELECT x.id FROM lignes x JOIN releves r ON r.id = x.releve_id WHERE r.lot_id = $10 AND x.compte_id = $1 AND x.date_op = $2
+          AND ABS(ABS(x.montant) - ABS($3)) < 0.01 AND x.operation_id IS NULL ORDER BY (x.montant = $3) DESC LIMIT 1)`,
+        [l.compte_id, l.date_op, l.montant, l.operation_id, l.ignoree, l.ecart_accepte, l.intergroup_refuse, l.note_frais_id, l.hors_destination, lotId]);
+    } catch (e) { console.error('Liens relecture :', e.message); } // opération déjà rapprochée ailleurs
+  }
+}
+
+// Relit un relevé déjà chargé (nouveau lot) en gardant les liens saisis à la main.
+async function relireReleve(releveId, userId) {
+  const { rows } = await pool.query('SELECT lot_id, nom, mimetype, data FROM releves WHERE id=$1', [releveId]);
+  const r = rows[0];
+  if (!r) return null;
+  const ids = r.lot_id ? (await pool.query('SELECT id FROM releves WHERE lot_id=$1', [r.lot_id])).rows.map((x) => x.id) : [releveId];
+  const hash = crypto.createHash('sha256').update(r.data).digest('hex');
+  if (r.lot_id) await pool.query('UPDATE lots SET hash=NULL WHERE id=$1', [r.lot_id]);
+  const lot = await pool.query('INSERT INTO lots (nom, created_by, hash) VALUES ($1,$2,$3) RETURNING id', [r.nom, userId, hash]);
+  await sauverLiens(ids, lot.rows[0].id);
+  await pool.query('DELETE FROM releves WHERE id = ANY($1)', [ids]);
+  mettreEnFile(lot.rows[0].id, { originalname: r.nom, mimetype: r.mimetype, buffer: r.data }, userId);
+  return lot.rows[0].id;
+}
+
 async function traiterReleve(lotId, fichier, pages, info, cats, userId) {
   const { entites } = await refs();
   const ent = entites.find((e) => e.nom === info.societe_nom);
@@ -240,6 +316,25 @@ async function traiterReleve(lotId, fichier, pages, info, cats, userId) {
   const compteId = await releves.trouverCompte(info, entiteId);
   const { rows: cpt } = await pool.query('SELECT nature FROM comptes WHERE id=$1', [compteId]);
   const estCarte = cpt[0].nature === 'carte';
+  // Date d'arrêté du nom de fichier CIC (« … au 2026-11-02.pdf ») : fin de période si la lecture n'en donne pas de plus tardive.
+  const arrete = (fichier.originalname.match(/au (\d{4}-\d{2}-\d{2})/) || [])[1];
+  if (arrete && (!info.periode_fin || info.periode_fin < arrete)) info.periode_fin = arrete;
+
+  // Lecture, contrôlée par les soldes : si solde de début + lignes ≠ solde de fin, ou si une page n'a pas pu être lue,
+  // le relevé est relu (jusqu'à 2 fois) et la meilleure lecture est gardée.
+  let lecture = await lirePagesReleve(pages, info, cats, estCarte, null, lotId);
+  let ecart = ecartLecture(lecture, info);
+  for (let essai = 0; essai < 2 && (lecture.erreurs.length || (ecart !== null && Math.abs(ecart) >= 0.01)); essai++) {
+    const motif = lecture.erreurs.length ? `${lecture.erreurs.join(', ')} illisible(s)` : `écart de ${ecart} € entre les soldes et les lignes lues`;
+    console.log(`Lot ${lotId} : relecture (${motif})`);
+    const autre = await lirePagesReleve(pages, info, cats, estCarte, motif, lotId);
+    const e2 = ecartLecture(autre, info);
+    const score = (l, e) => l.erreurs.length * 1e9 + (e === null ? 0 : Math.abs(e));
+    if (score(autre, e2) < score(lecture, ecart)) { lecture = autre; ecart = e2; }
+  }
+  if (info.solde_debut == null) info.solde_debut = lecture.soldeDebut;
+  if (info.solde_fin == null) info.solde_fin = lecture.soldeFin;
+
   const nouveauReleve = async (cId, periode) => (await pool.query(
     `INSERT INTO releves (lot_id, compte_id, nom, mimetype, data, periode_debut, periode_fin, solde_debut, solde_fin)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
@@ -248,45 +343,30 @@ async function traiterReleve(lotId, fichier, pages, info, cats, userId) {
       periode ? info.solde_debut ?? null : null, periode ? info.solde_fin ?? null : null])).rows[0].id;
   const releveId = await nouveauReleve(compteId, true);
   const relevesCarte = {}; // n° de carte → { releveId, compteId }
-
-  const erreurs = [];
-  let ctx = { ...info, sectionPrecedente: estCarte ? 'carte' : 'compte', carteNumero: null };
-  for (const p of pages) {
-    try {
-      const { lignes, finSection } = await extraireLignes(p.buf, p.type, ctx, cats);
-      const duCompte = [];
-      const parCarte = {};
-      for (const l of lignes) {
-        if (estCarte || l.section !== 'carte') { duCompte.push(l); continue; }
-        const num = l.carte_numero || ctx.carteNumero || 'carte';
-        (parCarte[num] = parCarte[num] || []).push(l);
-        ctx.carteNumero = l.carte_numero || ctx.carteNumero;
+  for (const { page, duCompte, parCarte } of lecture.res) {
+    await releves.insererLignes(releveId, compteId, page, duCompte);
+    for (const [num, ls] of Object.entries(parCarte)) {
+      if (!relevesCarte[num]) {
+        const cId = await releves.trouverCompte(
+          { banque: info.banque === 'AMEX' ? 'AMEX' : 'CIC', nature: 'releve_carte', numero: num === 'carte' ? null : num }, entiteId);
+        relevesCarte[num] = { compteId: cId, releveId: await nouveauReleve(cId, false) };
       }
-      await releves.insererLignes(releveId, compteId, p.page, duCompte);
-      for (const [num, ls] of Object.entries(parCarte)) {
-        if (!relevesCarte[num]) {
-          const cId = await releves.trouverCompte(
-            { banque: info.banque === 'AMEX' ? 'AMEX' : 'CIC', nature: 'releve_carte', numero: num === 'carte' ? null : num }, entiteId);
-          relevesCarte[num] = { compteId: cId, releveId: await nouveauReleve(cId, false) };
-        }
-        await releves.insererLignes(relevesCarte[num].releveId, relevesCarte[num].compteId, p.page, ls);
-      }
-      ctx = { ...ctx, sectionPrecedente: finSection };
-    } catch (e) {
-      console.error(`Relevé ${releveId} page ${p.page} :`, e.message);
-      erreurs.push(`page ${p.page}`);
+      await releves.insererLignes(relevesCarte[num].releveId, relevesCarte[num].compteId, page, ls);
     }
-    await pool.query('UPDATE lots SET pages_traitees = pages_traitees + 1 WHERE id=$1', [lotId]);
   }
   // Période des détails de carte = dates extrêmes de leurs lignes.
   for (const { releveId: rId } of Object.values(relevesCarte)) {
     await pool.query(`UPDATE releves r SET periode_debut = x.d1, periode_fin = x.d2
       FROM (SELECT MIN(date_op) d1, MAX(date_op) d2 FROM lignes WHERE releve_id = $1) x WHERE r.id = $1`, [rId]);
   }
+  await remettreLiens(lotId);
   await controlerSoldes(releveId);
   await releves.rapprocher();
-  await pool.query("UPDATE lots SET statut='termine', erreur=$1 WHERE id=$2",
-    [erreurs.length ? `Lecture impossible : ${erreurs.join(', ')}` : null, lotId]);
+  const pb = [];
+  if (lecture.erreurs.length) pb.push(`Lecture impossible : ${lecture.erreurs.join(', ')}`);
+  if (ecart !== null && Math.abs(ecart) >= 0.01) pb.push(`Relevé peut-être incomplet : écart de ${ecart} € entre les soldes et les lignes lues`);
+  else if (ecart === null && !estCarte) pb.push('Soldes non lus : impossible de vérifier que le relevé est complet');
+  await pool.query("UPDATE lots SET statut='termine', erreur=$1 WHERE id=$2", [pb.length ? pb.join(' — ') : null, lotId]);
   fournisseurs.mettreAJour(); // en arrière-plan
 }
 
@@ -1787,21 +1867,23 @@ app.get('/releves/:id/fichier', requireAuth, async (req, res) => {
 });
 
 app.post('/releves/:id/relire', requireAuth, async (req, res) => {
-  const { rows } = await pool.query('SELECT lot_id, nom, mimetype, data FROM releves WHERE id=$1', [req.params.id]);
-  const r = rows[0];
-  if (!r) return res.redirect('/rapprochement');
-  // On supprime toutes les lignes issues de ce fichier (compte + détail carte) ; les opérations saisies sont conservées.
-  if (r.lot_id) {
-    await pool.query('DELETE FROM releves WHERE lot_id=$1', [r.lot_id]);
-    await pool.query('UPDATE lots SET hash=NULL WHERE id=$1', [r.lot_id]);
-  } else {
-    await pool.query('DELETE FROM releves WHERE id=$1', [req.params.id]);
-  }
-  const hash = crypto.createHash('sha256').update(r.data).digest('hex');
-  const lot = await pool.query('INSERT INTO lots (nom, created_by, hash) VALUES ($1,$2,$3) RETURNING id',
-    [r.nom, req.session.user.id, hash]);
-  mettreEnFile(lot.rows[0].id, { originalname: r.nom, mimetype: r.mimetype, buffer: r.data }, req.session.user.id);
-  res.redirect(`/lot/${lot.rows[0].id}`);
+  const lot = await relireReleve(req.params.id, req.session.user.id);
+  res.redirect(lot ? `/lot/${lot}` : '/rapprochement');
+});
+
+// Relevés de compte à relire : écart avec les soldes, soldes non lus, page illisible.
+const SQL_INCOMPLETS = `SELECT r.id, r.nom, r.compte_id, r.periode_debut, r.periode_fin, r.solde_debut, r.solde_fin, r.ecart_soldes,
+    (SELECT COUNT(*) FROM lignes l WHERE l.releve_id = r.id)::int AS nb, lo.erreur
+  FROM releves r JOIN comptes c ON c.id = r.compte_id LEFT JOIN lots lo ON lo.id = r.lot_id
+  WHERE r.periode_debut IS NOT NULL AND r.data IS NOT NULL AND c.nature <> 'carte'
+    AND (r.ecart_soldes IS NOT NULL OR r.solde_fin IS NULL OR r.solde_debut IS NULL OR lo.erreur LIKE 'Lecture impossible%')`;
+app.get('/admin/releves/incomplets', requireAdmin, async (req, res) => res.json((await pool.query(SQL_INCOMPLETS + ' ORDER BY r.id')).rows));
+app.post('/admin/releves/relire-incomplets', requireAdmin, async (req, res) => {
+  const ids = [].concat((req.body || {}).id || []).map(Number).filter(Boolean);
+  const { rows } = await pool.query(SQL_INCOMPLETS + (ids.length ? ' AND r.id = ANY($1)' : ''), ids.length ? [ids] : []);
+  const lots = [];
+  for (const r of rows) lots.push(await relireReleve(r.id, req.session.user.id));
+  res.json({ relus: rows.map((r) => r.id), lots });
 });
 
 app.post('/releves/:id/supprimer', requireAuth, async (req, res) => {

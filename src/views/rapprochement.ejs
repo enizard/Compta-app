@@ -95,13 +95,16 @@
   <tbody>
   <% lignes.forEach(l => { %>
     <tr class="<%= l.ignoree ? 'muted' : '' %>">
-      <td><% if (!l.operation_id && !l.note_frais_id && !l.total_carte && !l.ignoree) { %><input type="checkbox" class="chk" name="ligne" value="<%= l.id %>" form="fcreer"><% } %></td>
+      <td><% if (!l.operation_id && !l.note_frais_id && !l.total_carte && !l.ignoree && !l.intergroup) { %><input type="checkbox" class="chk" name="ligne" value="<%= l.id %>" form="fcreer"><% } %></td>
       <td><%= l.date_op.toLocaleDateString('fr-FR') %></td>
       <% if (compte.tous) { %><td class="nowrap"><%= l.compte_lib %></td><% } %>
       <td><%= l.libelle %><% if (l.signe_corrige) { %> <small class="muted" title="Lue avec le mauvais signe à l'import, corrigée par le contrôle des soldes">(signe corrigé)</small><% } %><% if (l.categorie && !l.operation_id) { %> <small class="muted">· <%= l.categorie %></small><% } %></td>
       <td class="r <%= Number(l.montant) < 0 ? 'neg' : 'pos' %>"><%= fmt(l.montant) %></td>
       <td>
-        <% if (l.note_frais_id) { %>
+        <% if (l.intergroup && !l.operation_id) { %>
+          <span class="muted">↔ Virement intergroup</span> <a href="/intergroup">suivi dans Intergroup</a>
+          <form method="post" action="/lignes/<%= l.id %>/intergroup/non" class="inline"><input type="hidden" name="compte" value="<%= compte.tous ? 'tous' : compte.id %>"><button class="link" title="Le virement règle une facture intergroup : à rapprocher avec la facture">c'est une facture</button></form>
+        <% } else if (l.note_frais_id) { %>
           <span class="pos">✓</span> <a href="/notes-frais/<%= l.note_frais_id %>">Note de frais n° <%= l.note_frais_id %><%= l.ndf_benef ? ' — ' + l.ndf_benef : '' %></a>
           <% if (l.ndf_montant !== null) { %><small class="muted">(<%= fmt(l.ndf_montant) %> €)</small><% } %>
           <form method="post" action="/notes-frais/<%= l.note_frais_id %>/paiement/defaire" class="inline"><input type="hidden" name="retour" value="releves"><button class="link">défaire</button></form>

@@ -46,14 +46,26 @@ async function insererLignes(releveId, compteId, page, lignes) {
 }
 
 // Rapprochement automatique. Ne touche jamais à ce qui est déjà rapproché.
+// Virements entre sociétés du groupe (Memmi comprise) : suivis dans Intergroup, pas de rapprochement,
+// sauf s'ils règlent une facture (libellé « FACT… », « INVOICE », n° de facture) ou si l'utilisateur l'a refusé.
+async function marquerIntergroup() {
+  const { autreSociete, FACTURE } = require('./intergroup');
+  const { rows } = await pool.query(`SELECT l.id, l.libelle, e.nom AS societe FROM lignes l JOIN comptes c ON c.id = l.compte_id
+    LEFT JOIN entites e ON e.id = c.entite_id
+    WHERE l.operation_id IS NULL AND l.note_frais_id IS NULL AND l.total_carte IS NULL AND NOT l.intergroup AND NOT l.intergroup_refuse`);
+  const ids = rows.filter((l) => autreSociete(l.libelle, l.societe) && !FACTURE.test(l.libelle)).map((l) => l.id);
+  if (ids.length) await pool.query('UPDATE lignes SET intergroup=TRUE WHERE id = ANY($1)', [ids]);
+}
+
 async function rapprocher() {
   let auto = 0;
+  await marquerIntergroup();
 
   // 1) Débits globaux de carte sur le relevé de compte ↔ relevé de carte dont le total correspond.
   const { rows: totaux } = await pool.query(`
     SELECT l.id, l.montant, l.date_op, l.total_carte, c.entite_id
     FROM lignes l JOIN comptes c ON c.id = l.compte_id
-    WHERE l.total_carte IS NOT NULL AND l.releve_carte_id IS NULL AND NOT l.ignoree AND l.note_frais_id IS NULL`);
+    WHERE l.total_carte IS NOT NULL AND l.releve_carte_id IS NULL AND NOT l.ignoree AND l.note_frais_id IS NULL AND NOT l.intergroup`);
   for (const t of totaux) {
     const { rows } = await pool.query(`
       SELECT r.id FROM releves r JOIN comptes c ON c.id = r.compte_id
@@ -72,7 +84,7 @@ async function rapprocher() {
   const { rows: lignes } = await pool.query(`
     SELECT l.id, l.montant, l.date_op, c.nature, c.banque, c.entite_id
     FROM lignes l JOIN comptes c ON c.id = l.compte_id
-    WHERE l.operation_id IS NULL AND l.total_carte IS NULL AND NOT l.ignoree AND l.note_frais_id IS NULL
+    WHERE l.operation_id IS NULL AND l.total_carte IS NULL AND NOT l.ignoree AND l.note_frais_id IS NULL AND NOT l.intergroup
     ORDER BY l.date_op`);
   for (const l of lignes) {
     const cands = await candidats(l, 10);
@@ -100,7 +112,7 @@ async function encaissementsAuto() {
   const { rows } = await pool.query(`
     SELECT l.id, l.date_op, l.libelle, l.montant, c.entite_id, c.nature, c.banque, f.id AS fid, COALESCE(f.nom, 'Stripe') AS fnom
     FROM lignes l JOIN comptes c ON c.id = l.compte_id LEFT JOIN fournisseurs f ON f.id = l.fournisseur_id
-    WHERE l.montant > 0 AND l.operation_id IS NULL AND l.total_carte IS NULL AND NOT l.ignoree AND l.note_frais_id IS NULL AND c.entite_id IS NOT NULL
+    WHERE l.montant > 0 AND l.operation_id IS NULL AND l.total_carte IS NULL AND NOT l.ignoree AND l.note_frais_id IS NULL AND NOT l.intergroup AND c.entite_id IS NOT NULL
       AND (f.encaissement_auto OR (f.id IS NULL AND l.libelle ~* 'stripe'))`);
   const { rows: cat } = await pool.query("SELECT id FROM categories WHERE nom = 'Ventes / honoraires'");
   for (const l of rows) {
@@ -119,7 +131,7 @@ async function ecrituresSansFacture() {
   const { rows } = await pool.query(`
     SELECT l.id, l.date_op, l.libelle, l.montant, c.entite_id, c.nature, c.banque, f.id AS fid, f.nom AS fnom, f.cle, (f.mode = 'rien' OR f.ecriture_auto) AS rien
     FROM lignes l JOIN comptes c ON c.id = l.compte_id JOIN fournisseurs f ON f.id = l.fournisseur_id
-    WHERE (f.mode = 'rien' OR f.ecriture_auto OR f.recup_annuelle) AND l.operation_id IS NULL AND l.total_carte IS NULL AND NOT l.ignoree AND l.note_frais_id IS NULL AND c.entite_id IS NOT NULL`);
+    WHERE (f.mode = 'rien' OR f.ecriture_auto OR f.recup_annuelle) AND l.operation_id IS NULL AND l.total_carte IS NULL AND NOT l.ignoree AND l.note_frais_id IS NULL AND NOT l.intergroup AND c.entite_id IS NOT NULL`);
   let n = 0;
   for (const l of rows) {
     // Rien à faire (URSSAF, impôts, salaires…) : catégorie habituelle du fournisseur, sinon celle de l'organisme.

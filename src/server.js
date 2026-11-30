@@ -815,7 +815,7 @@ app.get('/lots/etat.json', requireAuth, async (req, res) => {
 async function listeComptes() {
   const { rows } = await pool.query(`
     SELECT c.*, e.nom AS entite,
-      COUNT(l.id) FILTER (WHERE l.operation_id IS NULL AND l.releve_carte_id IS NULL AND NOT l.ignoree AND l.note_frais_id IS NULL)::int AS a_rapprocher
+      COUNT(l.id) FILTER (WHERE l.operation_id IS NULL AND l.releve_carte_id IS NULL AND NOT l.ignoree AND l.note_frais_id IS NULL AND NOT l.intergroup)::int AS a_rapprocher
     FROM comptes c LEFT JOIN entites e ON e.id = c.entite_id LEFT JOIN lignes l ON l.compte_id = c.id
     GROUP BY c.id, e.nom ORDER BY e.nom NULLS LAST, c.banque, c.nature`);
   return rows.map((c) => ({ ...c, libelle: nomCompte(c) }));
@@ -1587,7 +1587,7 @@ app.get('/rapprochement', requireAuth, async (req, res) => {
         nfl.beneficiaire AS ndf_benef, nfl.montant AS ndf_montant,
         r.periode_debut AS rc_debut, r.periode_fin AS rc_fin,
         (SELECT COUNT(*) FROM lignes x WHERE x.releve_id = r.id)::int AS rc_nb,
-        CASE WHEN l.ignoree OR (o.id IS NOT NULL AND o.justif_data IS NULL AND (o.justif_attendu
+        CASE WHEN (l.intergroup AND l.operation_id IS NULL) OR l.ignoree OR (o.id IS NOT NULL AND o.justif_data IS NULL AND (o.justif_attendu
                OR o.notes LIKE 'Écriture automatique%' OR o.notes LIKE 'Encaissement automatique%')) THEN 'non_necessaire'
              WHEN l.operation_id IS NOT NULL OR l.releve_carte_id IS NOT NULL OR l.note_frais_id IS NOT NULL THEN 'rapproche'
              ELSE 'a_rapprocher' END AS statut
@@ -1674,7 +1674,7 @@ app.get('/rapprochement', requireAuth, async (req, res) => {
 app.post('/rapprochement/auto', requireAuth, async (req, res) => {
   const n = await releves.rapprocher();
   flash(req, `${n} rapprochement(s) automatique(s) effectué(s).`);
-  res.redirect(`/rapprochement?compte=${req.body.compte === 'tous' ? 'tous' : Number(req.body.compte) || ''}`);
+  res.redirect(`/rapprochement?compte=${(req.body || {}).compte === 'tous' ? 'tous' : Number((req.body || {}).compte) || ''}`);
 });
 
 app.post('/lignes/:id/associer', requireAuth, async (req, res) => {
@@ -1711,6 +1711,12 @@ app.post('/lignes/:id/defaire', requireAuth, async (req, res) => {
     'UPDATE lignes SET operation_id=NULL, releve_carte_id=NULL, ignoree=FALSE, ecart_accepte=FALSE WHERE id=$1 RETURNING compte_id', [req.params.id]);
   flash(req, 'Rapprochement annulé.');
   res.redirect(`/rapprochement?compte=${rows[0] ? rows[0].compte_id : ''}&filtre=tout`);
+});
+
+// « C'est une facture intergroup » : la ligne redevient à rapprocher (et n'est plus reclassée automatiquement).
+app.post('/lignes/:id/intergroup/non', requireAuth, async (req, res) => {
+  const { rows } = await pool.query('UPDATE lignes SET intergroup=FALSE, intergroup_refuse=TRUE WHERE id=$1 RETURNING compte_id', [req.params.id]);
+  res.redirect(`/rapprochement?compte=${(req.body || {}).compte === 'tous' ? 'tous' : rows[0] ? rows[0].compte_id : ''}`);
 });
 
 app.post('/lignes/:id/ignorer', requireAuth, async (req, res) => {
@@ -1910,7 +1916,7 @@ app.get('/a-scanner', requireAuth, async (req, res) => {
     SELECT l.id, l.date_op, l.libelle, l.montant, f.nom AS fournisseur, e.nom AS entite, c.banque, c.nature, c.id AS compte_id
     FROM lignes l JOIN fournisseurs f ON f.id = l.fournisseur_id JOIN comptes c ON c.id = l.compte_id
       LEFT JOIN entites e ON e.id = c.entite_id
-    WHERE f.mode = 'scan' AND l.operation_id IS NULL AND l.total_carte IS NULL AND NOT l.ignoree AND l.note_frais_id IS NULL AND l.montant < 0
+    WHERE f.mode = 'scan' AND l.operation_id IS NULL AND l.total_carte IS NULL AND NOT l.ignoree AND l.note_frais_id IS NULL AND NOT l.intergroup AND l.montant < 0
     ORDER BY l.date_op DESC, l.id`);
   res.render('a_scanner', { lignes: rows });
 });
@@ -2286,7 +2292,7 @@ app.get('/resultat', requireAdmin, async (req, res) => {
   const { rows: nr } = await pool.query(`${cte}
     SELECT c.entite_id, SUM(l.montant) FILTER (WHERE l.montant > 0) AS entrees, SUM(-l.montant) FILTER (WHERE l.montant < 0) AS sorties
     FROM lignes l JOIN comptes c ON c.id = l.compte_id JOIN p ON p.id = COALESCE(c.entite_id, 0) AND l.date_op BETWEEN p.debut AND p.fin
-    WHERE l.operation_id IS NULL AND l.releve_carte_id IS NULL AND l.total_carte IS NULL AND NOT l.ignoree AND l.note_frais_id IS NULL
+    WHERE l.operation_id IS NULL AND l.releve_carte_id IS NULL AND l.total_carte IS NULL AND NOT l.ignoree AND l.note_frais_id IS NULL AND NOT l.intergroup
     GROUP BY 1`, P);
   const bloc = (type) => {
     const cats = {};
@@ -2322,13 +2328,7 @@ app.get('/resultat', requireAdmin, async (req, res) => {
 
 // ---------- intergroup : trésorerie d'une société à l'autre (toutes années) ----------
 // Chaque mouvement donne « débiteur doit montant à créancier » ; le solde net par paire dit qui doit combien à qui.
-const MOTIFS_ENTITES = [
-  [/MASQUE\s*FRAN|\bLMF\b/i, 'LMF'],
-  [/SIMPLE\s*(AND|&|ET)?\s*NEW/i, 'Simple and New'],
-  [/\bBMG\b/i, 'BMG'],
-  [/SCI\s*E?\s*NIZARD|NIZARD\s*SCI/i, 'SCI E NIZARD'],
-  [/MEMMI/i, 'Memmi'],
-];
+const { MOTIFS_ENTITES } = require('./intergroup');
 // Memmi : société du groupe dont la comptabilité n'est pas tenue ici, suivie seulement pour l'intergroup.
 const MEMMI = -2;
 app.get('/intergroup', requireAdmin, async (req, res) => {

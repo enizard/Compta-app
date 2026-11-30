@@ -1543,6 +1543,25 @@ app.post('/notes-frais', requireAuth, upload.single('fichier'), async (req, res)
   res.redirect(`/notes-frais/${id}`);
 });
 
+// Note de frais sans document (dépense avancée, note jamais remise) : créée depuis les factures qu'elle couvre.
+app.post('/notes-frais/manuelle', requireAuth, async (req, res) => {
+  const b = req.body || {};
+  const ids = String(b.ops || '').split(/[^0-9]+/).map(Number).filter(Boolean);
+  const { rows: ops } = await pool.query(`SELECT o.id, o.entite_id, o.date_op::text AS date, o.tiers, o.montant_ttc FROM operations o
+    WHERE o.id = ANY($1) AND o.type='depense' ORDER BY o.date_op`, [ids]);
+  if (!ops.length || !String(b.beneficiaire || '').trim()) { flash(req, 'Bénéficiaire et n° d\'opération(s) nécessaires.', 'err'); return res.redirect('/notes-frais'); }
+  const total = ops.reduce((t, o) => t + Number(o.montant_ttc), 0);
+  const { rows } = await pool.query(`INSERT INTO notes_frais (entite_id, beneficiaire, date, montant, lignes, notes, created_by)
+    VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+  [ops[0].entite_id, String(b.beneficiaire).trim(), ops[ops.length - 1].date, Math.round(total * 100) / 100,
+    JSON.stringify(ops.map((o) => ({ date: o.date, fournisseur: o.tiers, montant: Number(o.montant_ttc) }))),
+    'Note sans document (non remise par le bénéficiaire).', req.session.user.id]);
+  await pool.query(`UPDATE operations SET note_frais_id=$1, paiement='Note de frais', reglement='Non réglé', reglement_saisi=TRUE, updated_at=NOW()
+    WHERE id = ANY($2)`, [rows[0].id, ops.map((o) => o.id)]);
+  flash(req, `Note de frais n° ${rows[0].id} créée (${ops.length} facture(s)).`);
+  res.redirect(`/notes-frais/${rows[0].id}`);
+});
+
 app.get('/notes-frais/:id/fichier', requireAuth, async (req, res) => {
   const { rows } = await pool.query('SELECT nom, mimetype, data FROM notes_frais WHERE id=$1', [req.params.id]);
   if (!rows[0] || !rows[0].data) return res.status(404).send('Pas de fichier');

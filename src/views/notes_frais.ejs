@@ -9,6 +9,13 @@
     <input type="file" name="fichier" accept="application/pdf,image/*,.xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" hidden onchange="document.getElementById('zoneNdf').querySelector('strong').textContent = 'Lecture en cours…'; this.form.submit()">
   </label>
 </form>
+<details style="margin:8px 0 14px"><summary class="muted">Créer une note sans document (note jamais remise)</summary>
+  <form method="post" action="/notes-frais/manuelle" class="filtres" style="margin-top:8px">
+    <input name="beneficiaire" placeholder="Bénéficiaire (ex. Léon Taing)" required>
+    <input name="ops" placeholder="N° des opérations (ex. 1302, 1305)" required>
+    <button class="btn">Créer la note</button>
+  </form>
+</details>
 
 <table class="triable">
   <thead><tr><th>N°</th><th>Date</th><th>Bénéficiaire</th><th>Société</th><th class="r">Montant</th><th>Remboursement</th><th>Factures</th></tr></thead>

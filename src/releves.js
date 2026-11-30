@@ -60,6 +60,7 @@ async function marquerIntergroup() {
 async function rapprocher() {
   let auto = 0;
   await marquerIntergroup();
+  auto += await parNumeroFacture();
 
   // 1) Débits globaux de carte sur le relevé de compte ↔ relevé de carte dont le total correspond.
   const { rows: totaux } = await pool.query(`
@@ -105,6 +106,38 @@ async function rapprocher() {
     FROM lignes l WHERE l.operation_id = o.id AND (o.reglement IS NULL OR o.reglement = 'Non réglé')
       AND ABS(ABS(l.montant) - COALESCE(o.montant_debite, o.montant_ttc)) < 0.01`);
   return auto;
+}
+
+// Virement dont le libellé cite le n° d'une facture saisie (même montant, à un an près) : c'est elle qu'il règle,
+// quel que soit le moyen de paiement noté. Corrige aussi un rapprochement fait avec une autre facture du même montant.
+async function parNumeroFacture() {
+  const N = (x) => `regexp_replace(upper(${x}), '[^A-Z0-9]', '', 'g')`;
+  const { rows } = await pool.query(`
+    SELECT DISTINCT ON (l.id) l.id AS ligne, o.id AS op, l.operation_id AS avant
+    FROM lignes l JOIN operations o ON length(${N('o.numero_facture')}) >= 5
+      AND position(${N('o.numero_facture')} IN ${N('l.libelle')}) > 0
+      AND ABS(COALESCE(o.montant_debite, o.montant_ttc) - ABS(l.montant)) < 0.01
+      AND o.type = CASE WHEN l.montant < 0 THEN 'depense' ELSE 'recette' END
+      AND ABS(o.date_op - l.date_op) <= 365
+    LEFT JOIN operations a ON a.id = l.operation_id
+    WHERE l.total_carte IS NULL AND NOT l.ignoree AND l.note_frais_id IS NULL
+      AND NOT EXISTS (SELECT 1 FROM lignes x WHERE x.operation_id = o.id)
+      AND (l.operation_id IS NULL OR (length(COALESCE(a.numero_facture, '')) >= 0
+        AND position(${N("COALESCE(NULLIF(a.numero_facture, ''), '§')")} IN ${N('l.libelle')}) = 0
+        AND a.justif_data IS NOT NULL))
+    ORDER BY l.id, ABS(o.date_op - l.date_op)`);
+  for (const r of rows) {
+    try {
+      await pool.query('UPDATE lignes SET operation_id=$1 WHERE id=$2', [r.op, r.ligne]);
+      await corrigerDepuisLigne(r.ligne);
+      if (r.avant) {
+        await pool.query(`UPDATE operations SET reglement = CASE WHEN reglement_saisi THEN reglement ELSE NULL END, date_paiement = NULL,
+          updated_at = NOW() WHERE id=$1`, [r.avant]);
+        console.log(`Ligne ${r.ligne} : rapprochée de la facture ${r.op} (n° dans le libellé) au lieu de ${r.avant}`);
+      }
+    } catch (e) { /* opération déjà prise */ }
+  }
+  return rows.length;
 }
 
 // Encaissements automatiques (virements Stripe…) : chaque crédit du relevé devient une recette « Ventes / honoraires ».

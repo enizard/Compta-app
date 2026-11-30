@@ -6,7 +6,7 @@
     <% if (excel) { %>
       <p class="muted"><small>Fichier Excel — <a href="/notes-frais/<%= n.id %>/fichier"><%= n.nom %> ⬇</a></small></p>
       <div class="table-wrap ndf-excel"><table><% excel.forEach(r => { %><tr><% r.forEach(c => { %><td><%= c %></td><% }) %></tr><% }) %></table></div>
-    <% } else if (/pdf/.test(n.mimetype || '')) { %><iframe src="/notes-frais/<%= n.id %>/fichier#view=FitH" title="<%= n.nom %>"></iframe>
+    <% } else if (/pdf/.test(n.mimetype || '')) { %><iframe src="/notes-frais/<%= n.id %>/fichier#toolbar=0&navpanes=0&view=FitH" title="<%= n.nom %>"></iframe>
     <% } else if (n.nom) { %><a href="/notes-frais/<%= n.id %>/fichier" target="_blank"><img src="/notes-frais/<%= n.id %>/fichier" alt="<%= n.nom %>"></a><% } %>
   </div>
   <div class="card">

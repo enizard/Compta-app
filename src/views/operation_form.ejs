@@ -10,10 +10,10 @@
     <h2>Même enregistrement ? Ce document et l'opération #<%= o.id %></h2>
     <div class="comparer-docs">
       <div><p class="muted"><strong>Nouveau document</strong> — <%= depot.nom %></p>
-        <% if (depot.mimetype === 'application/pdf') { %><iframe src="/depot/<%= depot.id %>/fichier#view=FitH" title="Nouveau document"></iframe><% } else { %><img src="/depot/<%= depot.id %>/fichier" alt="Nouveau document"><% } %></div>
+        <% if (depot.mimetype === 'application/pdf') { %><iframe src="/depot/<%= depot.id %>/fichier#toolbar=0&navpanes=0&view=FitH" title="Nouveau document"></iframe><% } else { %><img src="/depot/<%= depot.id %>/fichier" alt="Nouveau document"><% } %></div>
       <div><p class="muted"><strong>Déjà enregistré</strong> — <a href="/operations/<%= o.id %>/edit" target="_blank"><%= o.date_op.toLocaleDateString('fr-FR') %> · <%= o.tiers || o.libelle %> · <%= fmt(o.montant_ttc) %> € (<%= o.entite || 'société ?' %>)</a></p>
         <% if (!o.justif_type) { %><p class="muted">Pas de justificatif sur cette opération.</p>
-        <% } else if (/pdf/.test(o.justif_type)) { %><iframe src="/operations/<%= o.id %>/justificatif#view=FitH" title="Document déjà enregistré"></iframe><% } else { %><img src="/operations/<%= o.id %>/justificatif" alt="Document déjà enregistré"><% } %></div>
+        <% } else if (/pdf/.test(o.justif_type)) { %><iframe src="/operations/<%= o.id %>/justificatif#toolbar=0&navpanes=0&view=FitH" title="Document déjà enregistré"></iframe><% } else { %><img src="/operations/<%= o.id %>/justificatif" alt="Document déjà enregistré"><% } %></div>
     </div>
     <div class="comparer-choix">
       <button type="button" class="secondary" onclick="document.getElementById('comparer<%= o.id %>').hidden = true; const a = document.getElementById('alerteDoublon'); if (a && !document.querySelector('.comparer:not([hidden])')) a.hidden = true;">Garder les deux<small>deux opérations séparées</small></button>
@@ -28,9 +28,9 @@
   <div class="card apercu">
     <% const fichiers = [['justificatif', op.justif_nom, op.justif_type]].concat(op.recu_nom ? [['recu', op.recu_nom, op.recu_type]] : []); %>
     <% fichiers.forEach(([route, nom, type], i) => { %>
-      <% if (fichiers.length > 1) { %><p class="muted" style="margin:4px 0"><small><%= i ? 'Reçu de paiement' : 'Facture' %> — <a href="/operations/<%= op.id %>/<%= route %>" target="_blank"><%= nom %> ↗</a></small></p><% } %>
+      <p class="muted" style="margin:4px 0"><small><% if (fichiers.length > 1) { %><%= i ? 'Reçu de paiement' : 'Facture' %> — <% } %><a href="/operations/<%= op.id %>/<%= route %>" target="_blank"><%= nom %> ↗</a></small></p>
       <% if (/pdf/.test(type || '') || /\.pdf$/i.test(nom)) { %>
-        <iframe src="/operations/<%= op.id %>/<%= route %>#view=FitH" title="<%= nom %>"></iframe>
+        <iframe src="/operations/<%= op.id %>/<%= route %>#toolbar=0&navpanes=0&view=FitH" title="<%= nom %>"></iframe>
       <% } else if (/^image\//.test(type || '')) { %>
         <a href="/operations/<%= op.id %>/<%= route %>" target="_blank"><img src="/operations/<%= op.id %>/<%= route %>" alt="<%= nom %>"></a>
       <% } else { %>
@@ -42,7 +42,7 @@
 <% if (depot) { %>
   <div class="card apercu">
     <% if (depot.mimetype === 'application/pdf') { %>
-      <iframe src="/depot/<%= depot.id %>/fichier"></iframe>
+      <iframe src="/depot/<%= depot.id %>/fichier#toolbar=0&navpanes=0&view=FitH"></iframe>
     <% } else { %>
       <a href="/depot/<%= depot.id %>/fichier" target="_blank"><img src="/depot/<%= depot.id %>/fichier" alt="Document déposé"></a>
     <% } %>

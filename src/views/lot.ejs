@@ -3,7 +3,7 @@
 <% if (lot.statut === 'en_cours') { %>
   <div class="split">
     <div class="card apercu">
-      <% if (lot.mimetype === 'application/pdf') { %><iframe src="/lot/<%= lot.id %>/fichier"></iframe>
+      <% if (lot.mimetype === 'application/pdf') { %><iframe src="/lot/<%= lot.id %>/fichier#toolbar=0&navpanes=0&view=FitH"></iframe>
       <% } else { %><img src="/lot/<%= lot.id %>/fichier" alt="Document déposé"><% } %>
     </div>
     <div class="card">

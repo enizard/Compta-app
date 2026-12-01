@@ -980,7 +980,9 @@ app.post('/depot/:id/relire', requireAuth, async (req, res) => {
     const r = d.resultat || {};
     const doc = docs.find((x) => r.numero_facture && x.numero_facture === r.numero_facture)
       || docs.find((x) => r.position && x.position === r.position) || (docs.length === 1 ? docs[0] : null) || docs[0];
-    if (doc) await pool.query('UPDATE depots SET resultat=$2 WHERE id=$1', [d.id, { ...r, ...doc }]);
+    // Ce que la nouvelle lecture ne voit pas (null) garde la valeur de la précédente.
+    const garde = doc ? Object.fromEntries(Object.entries(doc).filter(([, x]) => x !== null && x !== undefined && x !== '')) : null;
+    if (doc) await pool.query('UPDATE depots SET resultat=$2 WHERE id=$1', [d.id, { ...r, ...garde }]);
     flash(req, doc ? 'Document relu.' : 'Rien de lisible sur ce document.', doc ? 'ok' : 'err');
   } catch (e) { flash(req, `Relecture impossible : ${e.message}`, 'err'); }
   res.redirect(`/depot/${d.id}`);
@@ -2294,6 +2296,12 @@ setTimeout(async () => {
         for (const f of fr) await pool.query("UPDATE fournisseurs SET mode='scan', recup_annuelle=FALSE, ecriture_auto=FALSE WHERE id=$1", [f.fournisseur_id]);
       }
       await pool.query("INSERT INTO app_config (cle, valeur) VALUES ('rentacar_1283', '1') ON CONFLICT DO NOTHING");
+    }
+    // Dépôt 371 (ticket israélien à l'envers) : société, paiement et montant lus à la main (« MEMMI CC », 430 ₪).
+    if (!(await pool.query("SELECT 1 FROM app_config WHERE cle='depot_371'")).rows[0]) {
+      await pool.query(`UPDATE depots SET resultat = resultat || '{"societe":"MEMMI","societe_nom":"Memmi","paiement":"Avance CC","mentions_manuscrites":"MEMMI CC","devise":"ILS","montant_devise":430}'::jsonb
+        WHERE id=371 AND statut='a_valider'`);
+      await pool.query("INSERT INTO app_config (cle, valeur) VALUES ('depot_371', '1') ON CONFLICT DO NOTHING");
     }
     // Amroodlabs 1543 / 1560 : on garde les deux factures séparées (1411, 1414) et on supprime la saisie groupée 1379.
     if (!(await pool.query("SELECT 1 FROM app_config WHERE cle='amroodlabs_2'")).rows[0]

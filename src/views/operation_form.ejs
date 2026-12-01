@@ -68,7 +68,13 @@
     <div class="flash err"><strong>Ce n'est pas une facture</strong> (confirmation de commande, devis, bon de livraison…). Le comptable a besoin de la facture : ignorez ce document et déposez la facture quand vous l'aurez.</div>
   <% } %>
   <% if (depot && depot.resultat && TYPES[depot.resultat.type_document]) { %>
-    <p class="muted">Document reconnu : <strong><%= TYPES[depot.resultat.type_document] %></strong><% if (depot.resultat.mentions_manuscrites) { %> — mentions manuscrites lues : « <%= depot.resultat.mentions_manuscrites %> »<% } %></p>
+    <p class="muted">Document reconnu : <strong><%= TYPES[depot.resultat.type_document] %></strong><% if (depot.resultat.mentions_manuscrites) { %> — mentions manuscrites lues : « <%= depot.resultat.mentions_manuscrites %> »<% } %>
+      — <button form="relireDepot" style="background:none;border:0;padding:0;color:inherit;text-decoration:underline;cursor:pointer;font:inherit">relire le document</button></p>
+  <% } %>
+  <% if (depot) { %><form id="relireDepot" method="post" action="/depot/<%= depot.id %>/relire" hidden></form><% } %>
+  <% if (op.traduction) { %>
+    <details class="flash" open><summary><strong>Traduction en français</strong> (ajoutée en dernière page du justificatif à l'enregistrement)</summary>
+      <pre style="white-space:pre-wrap;font:inherit;margin:6px 0 0"><%= op.traduction %></pre></details>
   <% } %>
   <% if (depot && depot.resultat && ['recu', 'facturette'].includes(depot.resultat.type_document)) { %>
     <div class="flash recu">
@@ -132,6 +138,16 @@
     <label class="wide">Libellé *<input name="libelle" value="<%= op.libelle || '' %>" required></label>
     <label>Tiers (client / fournisseur)<input name="tiers" value="<%= op.tiers || '' %>"></label>
     <label>N° de facture<input name="numero_facture" value="<%= op.numero_facture || '' %>"></label>
+    <% const enDevise = op.devise && op.devise !== 'EUR'; %>
+    <label>Devise du document
+      <select name="devise" id="devise">
+        <% const DEVISES = ['EUR', 'ILS', 'USD', 'GBP', 'CHF', 'MAD', 'TND', 'JPY', 'CAD'];
+           if (enDevise && !DEVISES.includes(op.devise)) DEVISES.push(op.devise); %>
+        <% DEVISES.forEach(d => { %><option value="<%= d %>" <%= (op.devise || 'EUR') === d ? 'selected' : '' %>><%= d === 'EUR' ? 'Euro (€)' : d === 'ILS' ? 'Shekel israélien (₪ ILS)' : d %></option><% }) %>
+      </select>
+    </label>
+    <label id="blocDevise" <%= enDevise ? '' : 'hidden' %>>Montant en devise<input name="montant_devise" inputmode="decimal" value="<%= op.montant_devise != null ? String(op.montant_devise).replace('.', ',') : '' %>"></label>
+    <% if (enDevise) { %><p class="muted wide" style="margin:-4px 0 0"><small>Document en <%= op.devise %> : le montant en euros est <%= op.montant_debite ? 'celui débité sur le relevé' : op.cours_estime ? 'estimé au cours BCE du ' + op.cours_date + ' (1 ' + op.devise + ' = ' + String(op.cours_estime).replace('.', ',') + ' €), puis remplacé par le montant débité au rapprochement' : 'à remplacer par le montant débité au rapprochement' %>.</small></p><% } %>
     <label>Montant TTC (€) *<input name="montant_ttc" inputmode="decimal" value="<%= op.montant_ttc != null ? String(op.montant_ttc).replace('.', ',') : '' %>" required></label>
     <label>dont TVA (€)<input name="tva" inputmode="decimal" value="<%= op.tva != null && Number(op.tva) ? String(op.tva).replace('.', ',') : '' %>"></label>
     <label>Montant HT (€)<input id="ht" readonly tabindex="-1" class="readonly"></label>
@@ -249,6 +265,7 @@
       document.getElementById('ht').value = f.montant_ttc.value ? (ttc - tva).toFixed(2).replace('.', ',') : '';
     }
     f.montant_ttc.addEventListener('input', maj); f.tva.addEventListener('input', maj); maj();
+    if (f.devise) f.devise.addEventListener('change', () => { document.getElementById('blocDevise').hidden = f.devise.value === 'EUR'; });
     // Moyens de paiement selon la société choisie.
     const MOYENS = <%- JSON.stringify(typeof moyens !== 'undefined' ? moyens : {}) %>, NOMS = <%- JSON.stringify(Object.fromEntries(entites.map(e => [e.id, e.nom]))) %>;
     const COURT = { 'Simple and New': 'SAN', 'SCI E NIZARD': 'SCI' };

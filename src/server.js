@@ -80,6 +80,20 @@ function libPaiement(p, entite) {
   if (!entite || ['Avance CC', 'Autre', 'Note de frais'].includes(p)) return p;
   return `${p} ${COURT[entite] || entite}`;
 }
+// Cours BCE d'une devise en euros à une date (api.frankfurter.app), gardé en mémoire.
+const coursCache = new Map();
+async function coursEnEuros(devise, date) {
+  const cle = `${devise}|${date}`;
+  if (coursCache.has(cle)) return coursCache.get(cle);
+  try {
+    const r = await fetch(`https://api.frankfurter.app/${date}?from=${devise}&to=EUR`, { signal: AbortSignal.timeout(5000) });
+    const j = r.ok ? await r.json() : null;
+    const c = j && j.rates && j.rates.EUR ? { cours: j.rates.EUR, date: j.date } : null;
+    if (c) coursCache.set(cle, c);
+    return c;
+  } catch (e) { return null; }
+}
+
 async function moyensParEntite() {
   const { rows } = await pool.query('SELECT entite_id, paiement FROM moyens_entite WHERE actif');
   const m = {};
@@ -145,7 +159,7 @@ function buildFilters(q) {
 
 const OPS_SELECT = `
   SELECT o.id, o.date_op, o.type, o.libelle, o.tiers, o.montant_ttc, o.tva, o.notes,
-         o.justif_nom, o.justif_type, o.recu_type, o.invites, o.objet, o.type_document, o.reglement_saisi, o.perso, o.note_tampon, o.entite_id, o.categorie_id, o.paiement, o.carte, o.livraison, o.reglement, o.montant_debite, o.numero_facture, to_char(o.date_paiement, 'YYYY-MM-DD') AS date_paiement, o.recu_nom,
+         o.justif_nom, o.justif_type, o.recu_type, o.invites, o.objet, o.type_document, o.reglement_saisi, o.perso, o.note_tampon, o.devise, o.montant_devise, o.traduction, o.entite_id, o.categorie_id, o.paiement, o.carte, o.livraison, o.reglement, o.montant_debite, o.numero_facture, to_char(o.date_paiement, 'YYYY-MM-DD') AS date_paiement, o.recu_nom,
          e.nom AS entite, c.nom AS categorie, u.nom AS auteur,
          EXISTS (SELECT 1 FROM lignes x WHERE x.operation_id = o.id) AS rapprochee,
          o.compense_avec, EXISTS (SELECT 1 FROM lignes x WHERE x.operation_id = o.compense_avec) AS compense_rapprochee,
@@ -955,6 +969,23 @@ app.get('/lot/:id/etat.json', requireAuth, async (req, res) => {
     a_valider: e.depots.filter((d) => d.statut === 'a_valider').length });
 });
 
+// Relit un document en attente de validation (analyse refaite, même ticket repris sur la page).
+app.post('/depot/:id/relire', requireAuth, async (req, res) => {
+  const { rows } = await pool.query('SELECT id, data, mimetype, resultat FROM depots WHERE id=$1', [req.params.id]);
+  const d = rows[0];
+  if (!d) return res.redirect('/operations');
+  try {
+    const { categories } = await refs();
+    const docs = await analyser(d.data, d.mimetype, categories.map((c) => c.nom));
+    const r = d.resultat || {};
+    const doc = docs.find((x) => r.numero_facture && x.numero_facture === r.numero_facture)
+      || docs.find((x) => r.position && x.position === r.position) || (docs.length === 1 ? docs[0] : null) || docs[0];
+    if (doc) await pool.query('UPDATE depots SET resultat=$2 WHERE id=$1', [d.id, { ...r, ...doc }]);
+    flash(req, doc ? 'Document relu.' : 'Rien de lisible sur ce document.', doc ? 'ok' : 'err');
+  } catch (e) { flash(req, `Relecture impossible : ${e.message}`, 'err'); }
+  res.redirect(`/depot/${d.id}`);
+});
+
 app.get('/depot/:id', requireAuth, async (req, res) => {
   const { rows } = await pool.query(
     'SELECT id, lot_id, page, nom, mimetype, resultat, erreur, statut FROM depots WHERE id=$1', [req.params.id]);
@@ -986,7 +1017,15 @@ app.get('/depot/:id', requireAuth, async (req, res) => {
     invites: r.invites || '',
     objet: r.objet || '',
     type_document: r.type_document || null,
+    devise: r.devise || 'EUR',
+    montant_devise: r.montant_devise ?? null,
+    traduction: r.traduction || null,
   };
+  // Document en devise étrangère : montant en euros estimé au cours BCE du jour du document.
+  if (op.devise !== 'EUR' && op.montant_devise && op.montant_ttc == null) {
+    const c = await coursEnEuros(op.devise, op.date_op);
+    if (c) { op.montant_ttc = Math.round(op.montant_devise * c.cours * 100) / 100; op.cours_estime = +c.cours.toFixed(5); op.cours_date = new Date(c.date).toLocaleDateString('fr-FR'); }
+  }
   op.categorie = cat ? cat.nom : null;
   op.alertes = conformite(op);
   let position = null;
@@ -1247,6 +1286,14 @@ async function repasIncomplet(v, b) {
 }
 const MSG_REPAS = 'Repas / réception : les invités (noms, fonctions, sociétés) et l\'objet du rendez-vous sont obligatoires.';
 
+// Devise du document (et traduction lue au dépôt) : enregistrées avant le tampon.
+async function enregistrerDevise(opId, b, traduction) {
+  const devise = /^[A-Z]{3}$/.test(b.devise || '') && b.devise !== 'EUR' ? b.devise : null;
+  const md = devise && b.montant_devise ? Number(String(b.montant_devise).replace(/\s/g, '').replace(',', '.')) : null;
+  await pool.query('UPDATE operations SET devise=$2, montant_devise=$3 WHERE id=$1', [opId, devise, Number.isFinite(md) ? md : null]);
+  if (traduction !== undefined) await pool.query('UPDATE operations SET traduction=$2 WHERE id=$1 AND traduction IS NULL', [opId, traduction]);
+}
+
 app.post('/operations', requireAuth, upload.single('justificatif'), async (req, res) => {
   const v = opValues(req.body);
   if (validOp(v) && await repasIncomplet(v, req.body)) {
@@ -1260,7 +1307,7 @@ app.post('/operations', requireAuth, upload.single('justificatif'), async (req, 
   let f = req.file ? { nom: req.file.originalname, type: req.file.mimetype, data: req.file.buffer } : null;
   const depotId = Number(req.body.depot_id) || null;
   // Ce que porte le document lui-même (lu au dépôt) : société et moyen de paiement, imprimés ou manuscrits.
-  let docSociete = null, docPaiement = null, docInvites = null, typeDoc = null;
+  let docSociete = null, docPaiement = null, docInvites = null, typeDoc = null, traductionDoc;
   const invites = (req.body.invites || '').trim() || null, objet = (req.body.objet || '').trim() || null;
   if (depotId) {
     const { rows } = await pool.query('SELECT nom, mimetype, data, resultat FROM depots WHERE id=$1', [depotId]);
@@ -1269,6 +1316,8 @@ app.post('/operations', requireAuth, upload.single('justificatif'), async (req, 
       const r = rows[0].resultat || {};
       docSociete = !!r.societe; docPaiement = !!(r.paiement || r.carte);
       docInvites = !!r.invites; typeDoc = r.type_document || null;
+      // Traduction lue au dépôt (ticket étranger) : '' si le document est en français (rien à ajouter).
+      if (r.langue) traductionDoc = r.traduction || '';
     }
   }
   // Justificatif d'un débit déjà enregistré d'office depuis le relevé (session annuelle, rien à faire) : on complète
@@ -1284,6 +1333,7 @@ app.post('/operations', requireAuth, upload.single('justificatif'), async (req, 
       [v[0], v[1], v[2], v[3], v[4], v[5], v[7], v[8] || 'Justificatif déposé et rattaché à l\'opération du relevé', v[10], v[11], v[14],
         f.nom, f.type, f.data, provisoire, docSociete, docPaiement]);
     await pool.query('UPDATE operations SET invites=$1, objet=$2, doc_a_invites=$3, type_document=$4, reglement_saisi=TRUE, perso=$6 WHERE id=$5', [invites, objet, docInvites, typeDoc, provisoire, !!req.body.perso]);
+    await enregistrerDevise(provisoire, req.body, traductionDoc);
     await tamponner(provisoire, libPaiement);
     if (v[2] === 'depense') await fournisseurs.lierOperation(provisoire, v[5]);
     flash(req, 'Justificatif rattaché à l\'opération déjà présente sur le relevé.');
@@ -1301,6 +1351,7 @@ app.post('/operations', requireAuth, upload.single('justificatif'), async (req, 
   const opId = ins[0].id;
   await pool.query(`UPDATE operations SET doc_a_societe=$1, doc_a_paiement=$2, invites=$4, objet=$5, doc_a_invites=$6,
       type_document=$7, reglement_saisi=TRUE, perso=$8 WHERE id=$3`, [docSociete, docPaiement, opId, invites, objet, docInvites, typeDoc, !!req.body.perso]);
+  await enregistrerDevise(opId, req.body, traductionDoc);
   await tamponner(opId, libPaiement);
   if (v[2] === 'depense') await fournisseurs.lierOperation(opId, v[5]);
   await apprendreCarte(v[10], v[9]);
@@ -1380,6 +1431,7 @@ app.post('/operations/:id', requireAuth, upload.single('justificatif'), async (r
     await pool.query('UPDATE operations SET justif_nom=NULL, justif_type=NULL, justif_data=NULL, justif_orig=NULL, traduction=NULL WHERE id=$1', [req.params.id]);
   }
   // Société / moyen de paiement saisis mais absents du document : ajoutés sur le justificatif.
+  await enregistrerDevise(req.params.id, req.body);
   await tamponner(req.params.id, libPaiement);
   flash(req, 'Opération mise à jour.');
   res.redirect('/operations');
@@ -1793,6 +1845,7 @@ app.post('/lignes/:id/associer', requireAuth, async (req, res) => {
   const { rows } = await pool.query('SELECT compte_id FROM lignes WHERE id=$1', [req.params.id]);
   try {
     await pool.query('UPDATE lignes SET operation_id=$1 WHERE id=$2', [Number(req.body.operation_id), req.params.id]);
+    await releves.majDevises();
     // Montant différent (facture en devise, frais…) : le montant débité est celui du relevé.
     await pool.query(`UPDATE operations o SET montant_debite = ABS(l.montant) FROM lignes l WHERE l.id=$1 AND o.id=l.operation_id
       AND o.montant_debite IS NULL AND ABS(o.montant_ttc - ABS(l.montant)) > 0.01`, [req.params.id]);

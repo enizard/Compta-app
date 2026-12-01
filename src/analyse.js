@@ -10,7 +10,8 @@ const SOCIETES = { LMF: 'LMF', SAN: 'Simple and New', BMG: 'BMG', SCI: 'SCI E NI
 const PAIEMENTS = ['CB CIC', 'AMEX', 'Avance CC', 'Virement / prélèvement CIC', 'Note de frais', 'Autre'];
 
 function prompt(categories) {
-  return `Cette image (ou page PDF) contient une ou plusieurs factures d'achat ou tickets de caisse français.
+  return `Cette image (ou page PDF) contient une ou plusieurs factures d'achat ou tickets de caisse, français ou étrangers.
+Le document peut être photographié à l'envers (tourné de 180°) ou écrit dans une autre langue ou un autre alphabet (hébreu, arabe…) : lis-le quand même.
 Pour CHAQUE facture ou ticket distinct visible, extrais les informations. Réponds UNIQUEMENT avec un objet JSON, sans texte autour :
 { "documents": [
   {
@@ -18,7 +19,12 @@ Pour CHAQUE facture ou ticket distinct visible, extrais les informations. Répon
                                        // Simple and New, LMF, BMG ou SCI E NIZARD) à destination d'un client ; sinon "achat"
     "fournisseur": string|null,        // nom du commerçant / fournisseur ; pour une VENTE : nom du CLIENT destinataire
     "date": "AAAA-MM-JJ"|null,         // date de la facture ou du ticket
-    "montant_ttc": number|null,        // total TTC payé
+    "montant_ttc": number|null,        // total TTC payé, dans la devise du document
+    "devise": string,                  // code ISO 4217 de la devise du document : "EUR" par défaut ; ₪ / NIS / ש"ח / shekel → "ILS" ;
+                                       // $ / USD → "USD" ; £ → "GBP" ; CHF → "CHF" ; dirham → "MAD"…
+    "langue": string,                  // code ISO 639-1 de la langue du document (fr, en, he, es, de…)
+    "traduction": string|null,         // ticket ou facturette pas en français : traduction française intégrale, ligne par ligne
+                                       // (commerçant, date, articles et prix, totaux, paiement), lignes séparées par \n ; sinon null
     "tva": number|null,                // montant total de TVA (somme des taux)
     "montant_ht": number|null,         // total HT
     "carte": string|null,              // carte utilisée telle qu'imprimée (ex. "VISA **** 1234", "AMEX"), sinon null
@@ -104,6 +110,13 @@ function normaliser(r, categories) {
   r.societe_nom = r.societe ? SOCIETES[r.societe] || null : null;
   if (!PAIEMENTS.includes(r.paiement)) r.paiement = null;
   if (r.categorie && !categories.includes(r.categorie)) r.categorie = null;
+  // Devise étrangère : le total lu est en devise ; le montant en euros sera celui débité (estimé en attendant).
+  r.devise = /^[A-Z]{3}$/.test(String(r.devise || '').toUpperCase()) ? String(r.devise).toUpperCase() : 'EUR';
+  if (r.devise !== 'EUR') {
+    r.montant_devise = r.montant_ttc; r.montant_ttc = null; r.tva = null; r.montant_ht = null;
+  }
+  r.langue = String(r.langue || '').toLowerCase().slice(0, 2) || null;
+  if (r.langue === 'fr' || !r.traduction) r.traduction = null;
   return r;
 }
 

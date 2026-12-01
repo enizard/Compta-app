@@ -105,6 +105,7 @@ async function rapprocher() {
   await pool.query(`UPDATE operations o SET reglement = 'Réglé', date_paiement = COALESCE(o.date_paiement, l.date_op), updated_at = NOW()
     FROM lignes l WHERE l.operation_id = o.id AND (o.reglement IS NULL OR o.reglement = 'Non réglé')
       AND ABS(ABS(l.montant) - COALESCE(o.montant_debite, o.montant_ttc)) < 0.01`);
+  await majDevises();
   return auto;
 }
 
@@ -273,7 +274,9 @@ async function candidats(l, jours, strict = true) {
       ABS(o.date_op - $3::date) AS ecart
     FROM operations o LEFT JOIN entites e ON e.id = o.entite_id
     WHERE o.type = $1 AND (ABS(o.montant_ttc - ABS($2::numeric)) < 0.01
-      OR ABS(COALESCE(o.montant_debite, -1) - ABS($2::numeric)) < 0.01)
+      OR ABS(COALESCE(o.montant_debite, -1) - ABS($2::numeric)) < 0.01
+      -- Document en devise : montant en euros estimé, le débit réel peut s'en écarter (cours, frais de change).
+      OR (o.devise IS NOT NULL AND o.montant_debite IS NULL AND ABS(o.montant_ttc - ABS($2::numeric)) <= 0.05 * ABS($2::numeric)))
       AND ABS(o.date_op - $3::date) <= $4
       AND ($5::int IS NULL OR TRUE)
       AND NOT EXISTS (SELECT 1 FROM lignes x WHERE x.operation_id = o.id)
@@ -283,6 +286,12 @@ async function candidats(l, jours, strict = true) {
 }
 
 // Corrige l'opération rapprochée selon le relevé (société du compte, moyen de paiement).
+// Document en devise rapproché : le montant en euros devient celui réellement débité.
+async function majDevises() {
+  await pool.query(`UPDATE operations o SET montant_ttc = ABS(l.montant), montant_debite = ABS(l.montant), tva = NULL, updated_at = NOW()
+    FROM lignes l WHERE l.operation_id = o.id AND o.devise IS NOT NULL AND o.montant_debite IS NULL`);
+}
+
 async function corrigerDepuisLigne(ligneId) {
   const { rows } = await pool.query(
     `SELECT l.operation_id, l.libelle, c.entite_id, c.nature, c.banque FROM lignes l JOIN comptes c ON c.id = l.compte_id WHERE l.id=$1`, [ligneId]);
@@ -324,4 +333,5 @@ async function completerAttendu(r, doc) {
   return id;
 }
 
-module.exports = { completerAttendu, trouverProvisoire, trouverCompte, insererLignes, rapprocher, candidats, attribuerSocietes, ecarts, paiementAttendu, corrigerDepuisLigne, paiementDepuisDocument, appliquerCartes };
+module.exports = {
+  majDevises, completerAttendu, trouverProvisoire, trouverCompte, insererLignes, rapprocher, candidats, attribuerSocietes, ecarts, paiementAttendu, corrigerDepuisLigne, paiementDepuisDocument, appliquerCartes };

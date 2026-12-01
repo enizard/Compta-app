@@ -336,4 +336,16 @@ async function lireNoteFrais(buffer, mimetype, nom) {
   return r;
 }
 
-module.exports = { lireNoteFrais, excelEnTexte, EXCEL, extrairePages, regrouperPages, normaliserFournisseurs, classerFournisseurs, analyser, classer, extraireLignes, decouperPdf, PAIEMENTS, SOCIETES };
+// Langue d'un ticket et, s'il n'est pas en français, sa traduction française (texte brut, ligne à ligne).
+async function traduire(buffer, mimetype) {
+  const block = await toContentBlock(buffer, mimetype);
+  const r = await appel(block, `Quelle est la langue principale de ce ticket de caisse ? S'il n'est PAS en français, traduis-le
+intégralement en français en gardant sa structure ligne par ligne : commerçant, adresse, date, chaque article avec quantité et prix,
+totaux, TVA, moyen de paiement, mentions. Garde les montants, dates et numéros tels quels. Réponds UNIQUEMENT avec un objet JSON :
+{ "langue": "code ISO 639-1 (ex. fr, en, de, it, es)", "traduction": "texte traduit, lignes séparées par \\n" | null }
+"traduction" vaut null si le ticket est déjà en français.`, 4096);
+  const langue = String(r.langue || '').toLowerCase().slice(0, 2);
+  return { langue, traduction: langue && langue !== 'fr' && r.traduction ? String(r.traduction) : null };
+}
+
+module.exports = { traduire, lireNoteFrais, excelEnTexte, EXCEL, extrairePages, regrouperPages, normaliserFournisseurs, classerFournisseurs, analyser, classer, extraireLignes, decouperPdf, PAIEMENTS, SOCIETES };

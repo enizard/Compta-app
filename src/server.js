@@ -576,7 +576,7 @@ async function operationDeConfirmation(r) {
 }
 // Le document du dépôt devient le justificatif de l'opération (la facture à la place de la confirmation).
 async function remplacerJustificatif(opId, d, r) {
-  await pool.query(`UPDATE operations SET justif_nom=$1, justif_type=$2, justif_data=$3, justif_orig=NULL,
+  await pool.query(`UPDATE operations SET justif_nom=$1, justif_type=$2, justif_data=$3, justif_orig=NULL, traduction=NULL,
       numero_facture=COALESCE($4, numero_facture), date_op=COALESCE($5::date, date_op), tva=COALESCE($6, tva),
       type_document=COALESCE($7, 'facture'), doc_a_societe=$8, doc_a_paiement=$9, updated_at=NOW() WHERE id=$10`,
   [d.nom, d.mimetype, d.data, r.numero_facture || null, r.date || null, r.tva ?? null, r.type_document === 'confirmation' ? 'facture' : r.type_document || null,
@@ -1038,7 +1038,7 @@ app.post('/depot/:id/fusionner/:op', requireAuth, async (req, res) => {
     (await sortie.copyPages(src, src.getPageIndices())).forEach((pg) => sortie.addPage(pg));
   }
   const nom = `${(o[0].justif_nom || 'justificatif').replace(/\.[^.]+$/, '')} + ${d[0].nom.replace(/\.[^.]+$/, '')}.pdf`;
-  await pool.query(`UPDATE operations SET justif_nom=$1, justif_type='application/pdf', justif_data=$2, justif_orig=NULL, updated_at=NOW() WHERE id=$3`,
+  await pool.query(`UPDATE operations SET justif_nom=$1, justif_type='application/pdf', justif_data=$2, justif_orig=NULL, traduction='', updated_at=NOW() WHERE id=$3`,
     [nom, Buffer.from(await sortie.save()), o[0].id]);
   await tamponner(o[0].id, libPaiement);
   await pool.query("UPDATE depots SET statut='enregistre', operation_id=$2 WHERE id=$1", [d[0].id, o[0].id]);
@@ -1058,7 +1058,7 @@ app.post('/operations/:id/fusionner/:cible', requireAuth, async (req, res) => {
       (await sortie.copyPages(doc, doc.getPageIndices())).forEach((pg) => sortie.addPage(pg));
     }
     const nom = dst[0].justif_nom ? `${dst[0].justif_nom.replace(/\.[^.]+$/, '')} + ${(src[0].justif_nom || 'document').replace(/\.[^.]+$/, '')}.pdf` : src[0].justif_nom;
-    await pool.query(`UPDATE operations SET justif_nom=$1, justif_type='application/pdf', justif_data=$2, justif_orig=NULL, updated_at=NOW() WHERE id=$3`,
+    await pool.query(`UPDATE operations SET justif_nom=$1, justif_type='application/pdf', justif_data=$2, justif_orig=NULL, traduction='', updated_at=NOW() WHERE id=$3`,
       [nom, Buffer.from(await sortie.save()), dst[0].id]);
     await tamponner(dst[0].id, libPaiement);
   }
@@ -1279,7 +1279,7 @@ app.post('/operations', requireAuth, upload.single('justificatif'), async (req, 
     await pool.query(`UPDATE operations SET entite_id=COALESCE($1, entite_id), date_op=$2, type=$3, categorie_id=COALESCE($4, categorie_id),
         libelle=$5, tiers=COALESCE($6, tiers), tva=$7, notes=$8, carte=COALESCE($9, carte), livraison=$10,
         numero_facture=COALESCE($11, numero_facture), justif_nom=$12, justif_type=$13, justif_data=$14, justif_attendu=FALSE,
-        justif_orig=NULL, doc_a_societe=$16, doc_a_paiement=$17, updated_at=NOW()
+        justif_orig=NULL, traduction=NULL, doc_a_societe=$16, doc_a_paiement=$17, updated_at=NOW()
       WHERE id=$15`,
       [v[0], v[1], v[2], v[3], v[4], v[5], v[7], v[8] || 'Justificatif déposé et rattaché à l\'opération du relevé', v[10], v[11], v[14],
         f.nom, f.type, f.data, provisoire, docSociete, docPaiement]);
@@ -1374,10 +1374,10 @@ app.post('/operations/:id', requireAuth, upload.single('justificatif'), async (r
   await apprendreCarte(v[10], v[9]);
   await enregistrerReglements(req.params.id, req.body, v[6]);
   if (req.file) {
-    await pool.query('UPDATE operations SET justif_nom=$1, justif_type=$2, justif_data=$3, justif_orig=NULL WHERE id=$4',
+    await pool.query('UPDATE operations SET justif_nom=$1, justif_type=$2, justif_data=$3, justif_orig=NULL, traduction=NULL WHERE id=$4',
       [req.file.originalname, req.file.mimetype, req.file.buffer, req.params.id]);
   } else if (req.body.suppr_justif) {
-    await pool.query('UPDATE operations SET justif_nom=NULL, justif_type=NULL, justif_data=NULL, justif_orig=NULL WHERE id=$1', [req.params.id]);
+    await pool.query('UPDATE operations SET justif_nom=NULL, justif_type=NULL, justif_data=NULL, justif_orig=NULL, traduction=NULL WHERE id=$1', [req.params.id]);
   }
   // Société / moyen de paiement saisis mais absents du document : ajoutés sur le justificatif.
   await tamponner(req.params.id, libPaiement);
@@ -1925,6 +1925,17 @@ app.post('/admin/tickets-avance-cc', requireAdmin, async (req, res) => {
   for (const id of [...ids('repas'), ...ids('courses')]) await tamponner(id, libPaiement);
   res.json({ repas: r1.rowCount, courses: r2.rowCount });
 });
+// Tickets déjà enregistrés : détection de la langue et traduction (en arrière-plan, un par un).
+let traductionEnCours = false;
+app.post('/admin/tickets/traduire', requireAdmin, async (req, res) => {
+  const { rows } = await pool.query("SELECT id FROM operations WHERE type_document='ticket' AND traduction IS NULL AND justif_data IS NOT NULL ORDER BY id");
+  res.json({ a_traiter: rows.length, deja_en_cours: traductionEnCours });
+  if (traductionEnCours) return;
+  traductionEnCours = true;
+  try { for (const r of rows) await tamponner(r.id, libPaiement); } finally { traductionEnCours = false; }
+});
+app.get('/admin/tickets/traduits', requireAdmin, async (req, res) => res.json((await pool.query(
+  "SELECT id, tiers, date_op::text AS date FROM operations WHERE COALESCE(traduction, '') <> '' ORDER BY id")).rows));
 app.get('/admin/releves/incomplets', requireAdmin, async (req, res) => res.json((await pool.query(SQL_INCOMPLETS + ' ORDER BY r.id')).rows));
 app.post('/admin/releves/relire-incomplets', requireAdmin, async (req, res) => {
   const ids = [].concat((req.body || {}).id || []).map(Number).filter(Boolean);

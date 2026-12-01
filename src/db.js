@@ -223,6 +223,8 @@ async function init() {
     ALTER TABLE operations ADD COLUMN IF NOT EXISTS perso BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE releves ADD COLUMN IF NOT EXISTS ecart_soldes NUMERIC(12,2);
     ALTER TABLE operations ADD COLUMN IF NOT EXISTS note_tampon TEXT;
+    ALTER TABLE operations ADD COLUMN IF NOT EXISTS traduction TEXT;       -- ticket en langue étrangère : traduction française ('' = déjà en français)
+    ALTER TABLE operations ADD COLUMN IF NOT EXISTS justif_orig_type TEXT; -- type du fichier d'origine quand le justificatif a été converti en PDF
     ALTER TABLE lignes ADD COLUMN IF NOT EXISTS hors_destination TEXT;
     ALTER TABLE lignes ADD COLUMN IF NOT EXISTS intergroup BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE lignes ADD COLUMN IF NOT EXISTS intergroup_refuse BOOLEAN NOT NULL DEFAULT FALSE;

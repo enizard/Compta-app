@@ -4,6 +4,49 @@
 const { PDFDocument, StandardFonts, rgb } = require('pdf-lib');
 const sharp = require('sharp');
 const { pool } = require('./db');
+const analyse = require('./analyse');
+
+// Caractères que la police standard du PDF ne sait pas écrire (hors Windows-1252) : remplacés.
+const WINANSI = /[^\x20-\x7E\u00A0-\u00FF€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]/g;
+
+// Justificatif (PDF, ou image convertie en PDF) suivi d'une page « TRADUCTION EN FRANÇAIS ».
+async function ajouterTraduction(buffer, type, traduction) {
+  const doc = /pdf/.test(type) ? await PDFDocument.load(buffer, { ignoreEncryption: true }) : await PDFDocument.create();
+  const A4 = [595.28, 841.89], marge = 50;
+  if (!/pdf/.test(type)) {
+    const jpg = await sharp(buffer).rotate().jpeg({ quality: 88 }).toBuffer();
+    const img = await doc.embedJpg(jpg);
+    const k = Math.min((A4[0] - 2 * marge) / img.width, (A4[1] - 2 * marge) / img.height, 1);
+    const p = doc.addPage(A4);
+    p.drawImage(img, { x: (A4[0] - img.width * k) / 2, y: A4[1] - marge - img.height * k, width: img.width * k, height: img.height * k });
+  }
+  const gras = await doc.embedFont(StandardFonts.HelveticaBold), font = await doc.embedFont(StandardFonts.Helvetica);
+  const taille = 10, inter = 13.5, largeur = A4[0] - 2 * marge;
+  // Lignes coupées à la largeur de la page.
+  const lignes = [];
+  for (const ligne of String(traduction).replace(/\r/g, '').split('\n')) {
+    const brut = ligne.replace(/→/g, '->').replace(WINANSI, '?');
+    let cur = '';
+    for (const mot of brut.split(/(\s+)/)) {
+      if (font.widthOfTextAtSize(cur + mot, taille) > largeur && cur.trim()) { lignes.push(cur.trimEnd()); cur = mot.trimStart(); } else cur += mot;
+    }
+    lignes.push(cur);
+  }
+  let page = null, y = 0;
+  const nouvellePage = (titre) => {
+    page = doc.addPage(A4); y = A4[1] - marge;
+    page.drawText(titre, { x: marge, y: y - 16, size: 16, font: gras, color: rgb(0.48, 0.2, 0.09) });
+    y -= 40;
+  };
+  nouvellePage('TRADUCTION EN FRANÇAIS');
+  for (const l of lignes) {
+    if (y < marge) nouvellePage('TRADUCTION EN FRANÇAIS (suite)');
+    page.drawText(l, { x: marge, y, size: taille, font });
+    y -= inter;
+  }
+  return Buffer.from(await doc.save());
+}
+
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -40,12 +83,21 @@ async function tamponImage(buffer, mimetype, lignes) {
 // libPaiement : libellé du moyen de paiement selon la société (fourni par le serveur).
 async function tamponner(opId, libPaiement) {
   const { rows } = await pool.query(`SELECT o.justif_data, o.justif_orig, o.justif_type, o.paiement, o.doc_a_societe, o.doc_a_paiement, o.invites, o.objet, o.doc_a_invites, o.note_tampon,
-      e.nom AS entite FROM operations o LEFT JOIN entites e ON e.id = o.entite_id WHERE o.id = $1`, [opId]);
+      o.type_document, o.traduction, o.justif_orig_type, e.nom AS entite FROM operations o LEFT JOIN entites e ON e.id = o.entite_id WHERE o.id = $1`, [opId]);
   const o = rows[0];
   if (!o || !o.justif_data) return;
-  const type = o.justif_type || '';
-  if (!/pdf|^image\/(jpe?g|png|webp)/.test(type)) return;
   const base = o.justif_orig || o.justif_data;
+  // Type du fichier d'origine (le justificatif peut avoir été converti en PDF pour y ajouter la traduction).
+  const type = (o.justif_orig ? o.justif_orig_type : null) || o.justif_type || '';
+  if (!/pdf|^image\/(jpe?g|png|webp)/.test(type)) return;
+  // Ticket : langue détectée une fois ; s'il n'est pas en français, traduction ajoutée en dernière page.
+  if (o.type_document === 'ticket' && o.traduction === null) {
+    try {
+      const t = await analyse.traduire(base, type);
+      o.traduction = t.traduction || '';
+      await pool.query('UPDATE operations SET traduction=$1 WHERE id=$2', [o.traduction, opId]);
+    } catch (e) { console.error(`Traduction opération ${opId} :`, e.message); }
+  }
   const lignes = [];
   if (!o.doc_a_societe && o.entite) lignes.push(`Société : ${o.entite}`);
   if (!o.doc_a_paiement && o.paiement && !/^Je ne sais/.test(o.paiement)) lignes.push(`Paiement : ${libPaiement(o.paiement, o.entite)}`);
@@ -56,8 +108,11 @@ async function tamponner(opId, libPaiement) {
   // Remarque libre à porter sur le justificatif (ex. mention manuscrite erronée).
   if (o.note_tampon) couper(`Note : ${o.note_tampon}`).forEach((l) => lignes.push(l));
   try {
-    const data = !lignes.length ? base : /pdf/.test(type) ? await tamponPdf(base, lignes) : await tamponImage(base, type, lignes);
-    await pool.query('UPDATE operations SET justif_orig = $1, justif_data = $2 WHERE id = $3', [base, data, opId]);
+    let data = !lignes.length ? base : /pdf/.test(type) ? await tamponPdf(base, lignes) : await tamponImage(base, type, lignes);
+    let typeFinal = type;
+    if (o.traduction) { data = await ajouterTraduction(data, type, o.traduction); typeFinal = 'application/pdf'; }
+    await pool.query('UPDATE operations SET justif_orig = $1, justif_data = $2, justif_type = $3, justif_orig_type = $4 WHERE id = $5',
+      [base, data, typeFinal, type, opId]);
   } catch (e) {
     console.error(`Tampon opération ${opId} :`, e.message);
   }

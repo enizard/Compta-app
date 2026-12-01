@@ -2534,12 +2534,12 @@ app.get('/resultat', requireAdmin, async (req, res) => {
 // ---------- intergroup : trésorerie d'une société à l'autre (toutes années) ----------
 // Chaque mouvement donne « débiteur doit montant à créancier » ; le solde net par paire dit qui doit combien à qui.
 const { MOTIFS_ENTITES } = require('./intergroup');
-// Memmi : société du groupe dont la comptabilité n'est pas tenue ici, suivie seulement pour l'intergroup.
-const MEMMI = -2;
 app.get('/intergroup', requireAdmin, async (req, res) => {
   const { entites } = await refs();
-  const parNom = { ...Object.fromEntries(entites.map((e) => [e.nom, e.id])), Memmi: MEMMI };
-  const nom = (id) => (id === -1 ? 'Associé (compte courant)' : id === MEMMI ? 'Memmi' : (entites.find((e) => e.id === id) || {}).nom || '?');
+  const parNom = Object.fromEntries(entites.map((e) => [e.nom, e.id]));
+  // Memmi est une société traitée ici ; les anciens documents « C'est pour Memmi » sont rattachés à elle.
+  const MEMMI = parNom.Memmi;
+  const nom = (id) => (id === -1 ? 'Associé (compte courant)' : (entites.find((e) => e.id === id) || {}).nom || '?');
   const mvts = [];
   // 1. Dépense / recette d'une société passée par le compte bancaire d'une autre.
   const { rows: croises } = await pool.query(`SELECT o.id, o.type, o.date_op, o.tiers, o.libelle, o.montant_ttc, o.entite_id, c.entite_id AS cpt_entite,

@@ -1,4 +1,4 @@
-// Sociétés du groupe reconnues dans les libellés bancaires (Memmi : société du groupe dont la compta n'est pas tenue ici).
+// Sociétés du groupe reconnues dans les libellés bancaires.
 const MOTIFS_ENTITES = [
   [/MASQUE\s*FRAN|\bLMF\b/i, 'LMF'],
   [/SIMPLE\s*(AND|&|ET)?\s*NEW/i, 'Simple and New'],

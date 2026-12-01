@@ -6,7 +6,7 @@ const { PDFDocument } = require('pdf-lib');
 const API_URL = (process.env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com') + '/v1/messages';
 const MODEL = process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5';
 
-const SOCIETES = { LMF: 'LMF', SAN: 'Simple and New', BMG: 'BMG', SCI: 'SCI E NIZARD' };
+const SOCIETES = { LMF: 'LMF', SAN: 'Simple and New', BMG: 'BMG', SCI: 'SCI E NIZARD', MEMMI: 'Memmi' };
 const PAIEMENTS = ['CB CIC', 'AMEX', 'Avance CC', 'Virement / prélèvement CIC', 'Note de frais', 'Autre'];
 
 function prompt(categories) {
@@ -22,7 +22,7 @@ Pour CHAQUE facture ou ticket distinct visible, extrais les informations. Répon
     "tva": number|null,                // montant total de TVA (somme des taux)
     "montant_ht": number|null,         // total HT
     "carte": string|null,              // carte utilisée telle qu'imprimée (ex. "VISA **** 1234", "AMEX"), sinon null
-    "societe": "LMF"|"SAN"|"BMG"|"SCI"|null, // pour une VENTE : la société émettrice
+    "societe": "LMF"|"SAN"|"BMG"|"SCI"|"MEMMI"|null, // pour une VENTE : la société émettrice
     "paiement": "CB CIC"|"AMEX"|"Avance CC"|"Autre"|null,
     "categorie": string|null,          // une valeur EXACTE de cette liste : ${JSON.stringify(categories)}
     "libelle": string|null,            // description courte de l'achat (ex. "Fournitures de bureau")
@@ -47,10 +47,10 @@ Si la page est vide ou ne contient aucun ticket/facture, renvoie { "documents": 
 Une facture de plusieurs pages ne compte qu'une fois (ne renvoie rien pour une page de suite sans total).
 Règle pour "societe" (achat) : la société DESTINATAIRE imprimée sur le document — « Facturé à », « Bill to », « Client »,
 « Billed to », « Sold to », adresse ou raison sociale de facturation, n° de TVA du client. Simple and New / SIMPLE AND NEW SAS → "SAN" ;
-LMF → "LMF" ; BMG → "BMG" ; SCI E NIZARD → "SCI". Adresse de facturation « 16 rue Tony Garnier, 92100 Boulogne-Billancourt »
+LMF → "LMF" ; BMG → "BMG" ; SCI E NIZARD → "SCI" ; MEMMI / MEMMI SAS / Boutargue Memmi → "MEMMI". Adresse de facturation « 16 rue Tony Garnier, 92100 Boulogne-Billancourt »
 (siège de Simple and New), même sous un autre nom (« Emmanuel's Individual Org », « Emmanuel Nizard »…) → "SAN". Une mention manuscrite de société, si présente, prime sur l'imprimé.
 Règles pour les mentions MANUSCRITES (écrites au stylo sur le document — ticket, facturette CB, facture ou reçu ; regarde aussi les marges et le verso visible) :
-- Société : "LMF" → "LMF" ; "SAN" ou "Simple and New" → "SAN" ; "BMG" → "BMG" ; "SCI" ou "SCI E NIZARD" ou "Nizard" → "SCI".
+- Société : "LMF" → "LMF" ; "SAN" ou "Simple and New" → "SAN" ; "BMG" → "BMG" ; "SCI" ou "SCI E NIZARD" ou "Nizard" → "SCI" ; "Memmi" → "MEMMI".
 - Paiement : "Avance CC" ou "CC" (avance en compte courant) → "Avance CC" ; "CB CIC" ou "CIC" → "CB CIC" ; "AMEX" → "AMEX".
 - Si aucune mention manuscrite de paiement : déduis-le de la carte imprimée (American Express → "AMEX"), sinon null.
 Montants : nombres décimaux avec un point (ex. 12.5). Si HT ou TVA manquent mais que l'autre et le TTC sont connus, calcule-les.`;
@@ -146,7 +146,7 @@ const PROMPT_CLASSER = `Regarde ce document (première page) et dis de quoi il s
 {
   "nature": "tickets" | "releve_compte" | "releve_carte" | "note_frais",
   "banque": "CIC" | "AMEX" | "AUTRE" | null,
-  "societe": "LMF" | "SAN" | "BMG" | "SCI" | null,
+  "societe": "LMF" | "SAN" | "BMG" | "SCI" | "MEMMI" | null,
   "titulaire": string|null,
   "numero": string|null,
   "periode_debut": "AAAA-MM-JJ"|null,
@@ -159,7 +159,7 @@ const PROMPT_CLASSER = `Regarde ce document (première page) et dis de quoi il s
 - "releve_carte" : relevé des opérations d'une carte de paiement (détail des paiements carte d'un mois, carte CIC à débit différé, ou relevé American Express).
 - "note_frais" : NOTE DE FRAIS (« note de frais », « expense report », « frais à rembourser ») : liste de dépenses avancées par une personne, avec un total à lui rembourser.
 - banque : "AMEX" pour tout relevé American Express (y compris carte American Express distribuée par le CIC) ; "CIC" pour CIC / Crédit Mutuel-CIC.
-- societe : d'après le titulaire / la raison sociale : "LMF" ; "SAN" = Simple and New ; "BMG" ; "SCI" = SCI E NIZARD.
+- societe : d'après le titulaire / la raison sociale : "LMF" ; "SAN" = Simple and New ; "BMG" ; "SCI" = SCI E NIZARD ; "MEMMI" = Memmi (MEMMI SAS).
 - numero : les 4 derniers chiffres du numéro de compte ou de carte, sinon null.
 - soldes : relevés de compte uniquement (solde créditeur positif, débiteur négatif).`;
 
@@ -320,7 +320,7 @@ async function excelEnTexte(buffer) {
 const PROMPT_NDF = `Ce document est une NOTE DE FRAIS (dépenses avancées par une personne, à lui rembourser). Réponds UNIQUEMENT en JSON :
 {
   "beneficiaire": string|null,      // personne à rembourser
-  "societe": "LMF"|"SAN"|"BMG"|"SCI"|null, // société qui rembourse (Le Masque Français = LMF, Simple and New = SAN)
+  "societe": "LMF"|"SAN"|"BMG"|"SCI"|"MEMMI"|null, // société qui rembourse (Le Masque Français = LMF, Simple and New = SAN)
   "date": "AAAA-MM-JJ"|null,        // date de la note (ou fin de période)
   "periode": string|null,           // période couverte telle qu'écrite (ex. "février 2026")
   "montant_total": number|null,     // total à rembourser

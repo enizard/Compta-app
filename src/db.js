@@ -8,7 +8,7 @@ const pool = new Pool({
   ssl: isLocal ? false : { rejectUnauthorized: false },
 });
 
-const ENTITES = ['SCI E NIZARD', 'BMG', 'LMF', 'Simple and New'];
+const ENTITES = ['SCI E NIZARD', 'BMG', 'LMF', 'Simple and New', 'Memmi'];
 
 async function init() {
   await pool.query(`
@@ -321,10 +321,12 @@ async function init() {
   const cats = ['Ventes / honoraires', 'Loyers perçus', 'Achats', 'Sous-traitance', 'Loyers & charges',
     'Honoraires (comptable, avocat…)', 'Assurances', 'Banque & frais', 'Télécom & logiciels',
     'Déplacements', 'Impôts & taxes', 'Salaires & charges sociales', 'Travaux & entretien', 'Divers'];
-  // Documents hors de nos sociétés (cabinet de Jess, Memmi) : envoyés par email puis retirés du logiciel.
+  // Documents hors de nos sociétés (cabinet de Jess) : envoyés par email puis retirés du logiciel.
   await pool.query(`INSERT INTO destinations_hors (nom, email, ordre)
-    SELECT v.nom, 'e.nizard@gmail.com', v.o FROM (VALUES ('Cabinet de Jess', 1), ('Memmi', 2)) v(nom, o)
+    SELECT v.nom, 'e.nizard@gmail.com', v.o FROM (VALUES ('Cabinet de Jess', 1)) v(nom, o)
     WHERE NOT EXISTS (SELECT 1 FROM destinations_hors)`);
+  // Memmi est devenue une société traitée ici : ce n'est plus une destination « hors compta ».
+  await pool.query("DELETE FROM destinations_hors WHERE nom ILIKE 'memmi%'");
   // Repas et réceptions (clients, prospects) : catégorie à part, soumise aux règles de justification.
   await pool.query("INSERT INTO categories (nom) SELECT 'Repas & réceptions' WHERE NOT EXISTS (SELECT 1 FROM categories WHERE nom='Repas & réceptions')");
   const { rows } = await pool.query('SELECT COUNT(*)::int AS n FROM categories');

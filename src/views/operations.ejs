@@ -126,7 +126,7 @@
       <% } else if (o.avenir) { %>
       <td class="muted" style="white-space:nowrap" title="Postérieure au dernier relevé chargé (<%= o.avenir.compte.libelle %>, jusqu'au <%= o.avenir.fin.toLocaleDateString('fr-FR') %>) : sera rapprochée à l'arrivée du prochain relevé">Relevé à venir</td>
       <% } else { %>
-      <td class="<%= o.rapprochee ? 'pos' : avanceCC ? 'muted' : 'neg' %>" style="white-space:nowrap" title="<%= o.rapprochee ? 'Trouvée sur un relevé bancaire' : avanceCC ? 'Payée par l\'associé (avance en compte courant) : pas de ligne bancaire à rapprocher' : 'Pas encore trouvée sur un relevé bancaire' %>"><%= o.rapprochee ? '✓ Rapproché' : avanceCC ? 'Avance CC' : 'Non rapproché' %></td>
+      <td class="<%= o.rapprochee ? 'pos' : avanceCC ? 'muted' : 'neg' %>" style="white-space:nowrap" title="<%= o.rapprochee ? 'Trouvée sur un relevé bancaire' : avanceCC ? 'Payée par l\'associé (avance en compte courant) : pas de ligne bancaire à rapprocher' : 'Pas encore trouvée sur un relevé bancaire' %>"><%= o.rapprochee ? '✓ Rapproché' : avanceCC ? 'Avance CC' : 'Non rapproché' %><% if (o.attente_complement) { %> <span class="badge warn" title="<%= o.attente_complement %>">⏳ en attente de complément</span><% } %></td>
       <% } %>
       <% const entree = (o.type === 'recette') !== (Number(o.montant_ttc) < 0); %>
       <td class="r <%= entree ? 'pos' : 'neg' %>"><%= entree ? '+' : '−' %> <%= fmt(Math.abs(Number(o.montant_ttc))) %></td>

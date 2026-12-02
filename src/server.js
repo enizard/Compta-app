@@ -159,7 +159,7 @@ function buildFilters(q) {
 
 const OPS_SELECT = `
   SELECT o.id, o.date_op, o.type, o.libelle, o.tiers, o.montant_ttc, o.tva, o.notes,
-         o.justif_nom, o.justif_type, o.recu_type, o.invites, o.objet, o.type_document, o.reglement_saisi, o.perso, o.note_tampon, o.devise, o.montant_devise, o.traduction, o.investissement, o.amort_annees, to_char(o.amort_debut, 'YYYY-MM-DD') AS amort_debut, o.invest_a_confirmer, o.entite_id, o.categorie_id, o.paiement, o.carte, o.livraison, o.reglement, o.montant_debite, o.numero_facture, to_char(o.date_paiement, 'YYYY-MM-DD') AS date_paiement, o.recu_nom,
+         o.justif_nom, o.justif_type, o.recu_type, o.invites, o.objet, o.type_document, o.reglement_saisi, o.perso, o.note_tampon, o.attente_complement, o.devise, o.montant_devise, o.traduction, o.investissement, o.amort_annees, to_char(o.amort_debut, 'YYYY-MM-DD') AS amort_debut, o.invest_a_confirmer, o.entite_id, o.categorie_id, o.paiement, o.carte, o.livraison, o.reglement, o.montant_debite, o.numero_facture, to_char(o.date_paiement, 'YYYY-MM-DD') AS date_paiement, o.recu_nom,
          e.nom AS entite, c.nom AS categorie, u.nom AS auteur,
          EXISTS (SELECT 1 FROM lignes x WHERE x.operation_id = o.id) AS rapprochee,
          o.compense_avec, EXISTS (SELECT 1 FROM lignes x WHERE x.operation_id = o.compense_avec) AS compense_rapprochee,
@@ -1302,6 +1302,9 @@ async function enregistrerInvest(opId, b) {
 // Devise du document (et traduction lue au dépôt) : enregistrées avant le tampon.
 async function enregistrerDevise(opId, b, traduction) {
   await enregistrerInvest(opId, b);
+  if (b.attente_complement !== undefined) {
+    await pool.query('UPDATE operations SET attente_complement=$2 WHERE id=$1', [opId, String(b.attente_complement).trim() || null]);
+  }
   const devise = /^[A-Z]{3}$/.test(b.devise || '') && b.devise !== 'EUR' ? b.devise : null;
   const md = devise && b.montant_devise ? Number(String(b.montant_devise).replace(/\s/g, '').replace(',', '.')) : null;
   await pool.query('UPDATE operations SET devise=$2, montant_devise=$3 WHERE id=$1', [opId, devise, Number.isFinite(md) ? md : null]);
@@ -2308,6 +2311,16 @@ setTimeout(async () => {
         for (const f of fr) await pool.query("UPDATE fournisseurs SET mode='scan', recup_annuelle=FALSE, ecriture_auto=FALSE WHERE id=$1", [f.fournisseur_id]);
       }
       await pool.query("INSERT INTO app_config (cle, valeur) VALUES ('rentacar_1283', '1') ON CONFLICT DO NOTHING");
+    }
+    // 1420 (PW Transports, 25 € virés le 02/12) et 1396 (Pierreval T3, 0,10 € virés le 02/12) : rapprochées, complément attendu.
+    if (!(await pool.query("SELECT 1 FROM app_config WHERE cle='complements_1'")).rows[0]) {
+      await pool.query(`UPDATE lignes SET operation_id=1396 WHERE operation_id IS NULL AND date_op='2026-08-26' AND montant=-20156.53
+        AND libelle ILIKE '%PIERREVAL%' AND NOT EXISTS (SELECT 1 FROM lignes WHERE operation_id=1396)`);
+      await pool.query(`UPDATE operations SET attente_complement = CASE id
+          WHEN 1420 THEN 'Virement de 25 € (TVA restante) fait le 02/12/2026 — à rattacher quand le relevé de décembre sera chargé'
+          WHEN 1396 THEN 'Virement de 0,10 € fait le 02/12/2026 — à rattacher quand le relevé de décembre sera chargé' END,
+        reglement='Partiellement réglé', reglement_saisi=TRUE WHERE id IN (1420, 1396)`);
+      await pool.query("INSERT INTO app_config (cle, valeur) VALUES ('complements_1', '1') ON CONFLICT DO NOTHING");
     }
     // Dépôt 371 (ticket israélien à l'envers) : société, paiement et montant lus à la main (« MEMMI CC », 430 ₪).
     if (!(await pool.query("SELECT 1 FROM app_config WHERE cle='depot_371'")).rows[0]) {

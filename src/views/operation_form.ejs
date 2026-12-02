@@ -209,6 +209,8 @@
         <label class="seg seg-pay"><input type="radio" name="paiement" value="" <%= !op.paiement || !PAIEMENTS.includes(op.paiement) ? 'checked' : '' %>><span title="Déterminé au rapprochement bancaire">Je ne sais plus</span></label>
       </div>
     </div>
+    <label class="wide">En attente de complément <small class="muted">(rapprochée, mais un paiement complémentaire est attendu — vide = non)</small>
+      <input name="attente_complement" value="<%= op.attente_complement || '' %>" placeholder="ex. virement de 25 € du 02/12/2026, sur le prochain relevé"></label>
     <label id="champCarte">Carte utilisée<input name="carte" value="<%= op.carte || '' %>" placeholder="ex. VISA **** 1234"></label>
     <label class="reg-detail">Date de paiement<input type="date" name="date_paiement" value="<%= op.date_paiement || '' %>"></label>
     <% const debiteRempli = op.montant_debite != null && op.montant_debite !== ''; %>

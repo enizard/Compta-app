@@ -224,6 +224,7 @@ async function init() {
     ALTER TABLE releves ADD COLUMN IF NOT EXISTS ecart_soldes NUMERIC(12,2);
     ALTER TABLE operations ADD COLUMN IF NOT EXISTS note_tampon TEXT;
     ALTER TABLE operations ADD COLUMN IF NOT EXISTS traduction TEXT;
+    ALTER TABLE operations ADD COLUMN IF NOT EXISTS attente_complement TEXT; -- rapprochée, mais un complément de paiement est attendu (texte : lequel)
     -- Investissement (immobilisation) : amorti sur sa durée au lieu d'être une charge de l'exercice.
     ALTER TABLE operations ADD COLUMN IF NOT EXISTS investissement BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE operations ADD COLUMN IF NOT EXISTS amort_annees NUMERIC(5,2);   -- durée d'amortissement en années

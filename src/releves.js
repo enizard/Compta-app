@@ -288,7 +288,7 @@ async function candidats(l, jours, strict = true) {
 // Corrige l'opération rapprochée selon le relevé (société du compte, moyen de paiement).
 // Document en devise rapproché : le montant en euros devient celui réellement débité.
 async function majDevises() {
-  await pool.query(`UPDATE operations o SET montant_ttc = ABS(l.montant), montant_debite = ABS(l.montant), tva = NULL, updated_at = NOW()
+  await pool.query(`UPDATE operations o SET montant_ttc = ABS(l.montant), montant_debite = ABS(l.montant), tva = 0, updated_at = NOW()
     FROM lignes l WHERE l.operation_id = o.id AND o.devise IS NOT NULL AND o.montant_debite IS NULL`);
 }
 

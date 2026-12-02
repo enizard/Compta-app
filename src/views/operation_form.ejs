@@ -183,8 +183,8 @@
       <% if (op.invest_a_confirmer) { %><p class="muted"><small>⚠ Proposé automatiquement comme investissement : à confirmer.</small></p><% } %>
     </div>
     <label class="champ-invest" <%= op.investissement ? '' : 'hidden' %>>Durée d'amortissement (années)<input name="amort_annees" inputmode="decimal" value="<%= op.amort_annees != null ? String(Number(op.amort_annees)).replace('.', ',') : '' %>" placeholder="ex. 5"></label>
-    <label class="champ-invest" <%= op.investissement ? '' : 'hidden' %>>Mise en service<input type="date" name="amort_debut" value="<%= op.amort_debut || '' %>"></label>
-    <p class="muted wide champ-invest" <%= op.investissement ? '' : 'hidden' %>><small>Mise en service vide = date de l'achat. Suivi de l'amortissement : page <a href="/investissements">Investissements</a>.</small></p>
+    <label class="champ-invest" <%= op.investissement ? '' : 'hidden' %>>Mise en service<input type="date" name="amort_debut" value="<%= op.amort_debut || op.date_op || '' %>"></label>
+    <p class="muted wide champ-invest" <%= op.investissement ? '' : 'hidden' %>><small>Mise en service = date de la facture par défaut. Suivi de l'amortissement : page <a href="/investissements">Investissements</a>.</small></p>
     </div></fieldset>
     <fieldset class="wide bloc"><legend>Règlement</legend><div class="grid">
     <div class="wide">

@@ -1295,7 +1295,8 @@ async function enregistrerInvest(opId, b) {
   if (b.investissement === undefined) return;
   const inv = b.investissement === '1' && b.type !== 'recette';
   const ans = inv && b.amort_annees ? Number(String(b.amort_annees).replace(',', '.')) : null;
-  await pool.query(`UPDATE operations SET investissement=$2, amort_annees=$3, amort_debut=$4, invest_a_confirmer=FALSE WHERE id=$1`,
+  await pool.query(`UPDATE operations SET investissement=$2, amort_annees=$3, amort_debut=CASE WHEN $2 THEN COALESCE($4::date, date_op) END,
+    invest_a_confirmer=FALSE WHERE id=$1`,
     [opId, inv, Number.isFinite(ans) && ans > 0 ? ans : null, inv && b.amort_debut ? b.amort_debut : null]);
 }
 
@@ -2312,6 +2313,8 @@ setTimeout(async () => {
       }
       await pool.query("INSERT INTO app_config (cle, valeur) VALUES ('rentacar_1283', '1') ON CONFLICT DO NOTHING");
     }
+    // Investissements : mise en service = date de la facture quand elle n'est pas renseignée.
+    await pool.query('UPDATE operations SET amort_debut = date_op WHERE investissement AND amort_debut IS NULL');
     // 1420 (PW Transports, 25 € virés le 02/12) et 1396 (Pierreval T3, 0,10 € virés le 02/12) : rapprochées, complément attendu.
     if (!(await pool.query("SELECT 1 FROM app_config WHERE cle='complements_1'")).rows[0]) {
       await pool.query(`UPDATE lignes SET operation_id=1396 WHERE operation_id IS NULL AND date_op='2026-08-26' AND montant=-20156.53
@@ -2588,7 +2591,7 @@ app.post('/investissements/:id', requireAdmin, async (req, res) => {
     flash(req, `Opération n° ${req.params.id} traitée en dépense.`);
   } else {
     const ans = Number(String(b.amort_annees || '').replace(',', '.'));
-    await pool.query('UPDATE operations SET amort_annees=$2, amort_debut=$3, invest_a_confirmer=FALSE WHERE id=$1',
+    await pool.query('UPDATE operations SET amort_annees=$2, amort_debut=COALESCE($3::date, date_op), invest_a_confirmer=FALSE WHERE id=$1',
       [req.params.id, Number.isFinite(ans) && ans > 0 ? ans : null, b.amort_debut || null]);
     flash(req, `Investissement n° ${req.params.id} enregistré.`);
   }
@@ -2613,7 +2616,7 @@ app.post('/admin/investissements/reperer', requireAdmin, async (req, res) => {
       const trouves = await require('./analyse').reperesInvestissements(lot);
       for (const t of trouves) {
         if (!lot.some((o) => o.id === Number(t.id))) continue;
-        await pool.query(`UPDATE operations SET investissement=TRUE, invest_a_confirmer=TRUE, amort_annees=COALESCE(amort_annees, $2)
+        await pool.query(`UPDATE operations SET investissement=TRUE, invest_a_confirmer=TRUE, amort_annees=COALESCE(amort_annees, $2), amort_debut=COALESCE(amort_debut, date_op)
           WHERE id=$1 AND NOT investissement`, [Number(t.id), Number(t.duree) > 0 ? Number(t.duree) : null]);
       }
     }

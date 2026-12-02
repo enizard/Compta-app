@@ -174,6 +174,18 @@
         <textarea name="invites" rows="2" placeholder="Mme Claire Rousseau – Responsable achats – Techno Solutions SARL ; Emmanuel Nizard"><%= op.invites || '' %></textarea></label>
       <label class="wide">Objet du rendez-vous *<input name="objet" value="<%= op.objet || '' %>" placeholder="Négociation contrat de partenariat"></label>
     </div></fieldset>
+    <fieldset class="wide bloc" id="blocNature" <%= op.type === 'recette' ? 'hidden' : '' %>><legend>Nature de l'achat</legend><div class="grid">
+    <div class="wide">
+      <div class="segments">
+        <label class="seg seg-oui"><input type="radio" name="investissement" value="0" <%= !op.investissement ? 'checked' : '' %>><span>Dépense</span></label>
+        <label class="seg seg-part" title="Bien durable (plus d'un an, plus de 500 € HT) : amorti sur plusieurs exercices"><input type="radio" name="investissement" value="1" <%= op.investissement ? 'checked' : '' %>><span>Investissement</span></label>
+      </div>
+      <% if (op.invest_a_confirmer) { %><p class="muted"><small>⚠ Proposé automatiquement comme investissement : à confirmer.</small></p><% } %>
+    </div>
+    <label class="champ-invest" <%= op.investissement ? '' : 'hidden' %>>Durée d'amortissement (années)<input name="amort_annees" inputmode="decimal" value="<%= op.amort_annees != null ? String(Number(op.amort_annees)).replace('.', ',') : '' %>" placeholder="ex. 5"></label>
+    <label class="champ-invest" <%= op.investissement ? '' : 'hidden' %>>Mise en service<input type="date" name="amort_debut" value="<%= op.amort_debut || '' %>"></label>
+    <p class="muted wide champ-invest" <%= op.investissement ? '' : 'hidden' %>><small>Mise en service vide = date de l'achat. Suivi de l'amortissement : page <a href="/investissements">Investissements</a>.</small></p>
+    </div></fieldset>
     <fieldset class="wide bloc"><legend>Règlement</legend><div class="grid">
     <div class="wide">
       <span class="lbl">Règlement</span>
@@ -265,6 +277,11 @@
       document.getElementById('ht').value = f.montant_ttc.value ? (ttc - tva).toFixed(2).replace('.', ',') : '';
     }
     f.montant_ttc.addEventListener('input', maj); f.tva.addEventListener('input', maj); maj();
+    f.querySelectorAll('[name="investissement"]').forEach((r) => r.addEventListener('change', () => {
+      const inv = f.querySelector('[name="investissement"]:checked').value === '1';
+      document.querySelectorAll('.champ-invest').forEach((x) => { x.hidden = !inv; });
+    }));
+    if (f.type) f.type.addEventListener('change', () => { document.getElementById('blocNature').hidden = f.type.value === 'recette'; });
     if (f.devise) f.devise.addEventListener('change', () => { document.getElementById('blocDevise').hidden = f.devise.value === 'EUR'; });
     // Moyens de paiement selon la société choisie.
     const MOYENS = <%- JSON.stringify(typeof moyens !== 'undefined' ? moyens : {}) %>, NOMS = <%- JSON.stringify(Object.fromEntries(entites.map(e => [e.id, e.nom]))) %>;

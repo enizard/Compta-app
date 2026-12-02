@@ -20,6 +20,11 @@ Pour CHAQUE facture ou ticket distinct visible, extrais les informations. Répon
     "fournisseur": string|null,        // nom du commerçant / fournisseur ; pour une VENTE : nom du CLIENT destinataire
     "date": "AAAA-MM-JJ"|null,         // date de la facture ou du ticket
     "montant_ttc": number|null,        // total TTC payé, dans la devise du document
+    "investissement": boolean,         // achat à immobiliser (bien durable utilisé plus d'un an et > 500 € HT : machine, outillage,
+                                       // matériel informatique, mobilier, véhicule, agencements, logiciel acheté) ; false pour
+                                       // consommables, marchandises, services, repas, abonnements, petit matériel
+    "duree_amortissement": number|null, // si investissement : durée d'usage habituelle en années (informatique 3, outillage/machines 5,
+                                       // mobilier 10, véhicule 5, agencements 10, logiciel 1 à 3)
     "devise": string,                  // code ISO 4217 de la devise du document : "EUR" par défaut ; ₪ / NIS / ש"ח / shekel → "ILS" ;
                                        // $ / USD → "USD" ; £ → "GBP" ; CHF → "CHF" ; dirham → "MAD"…
     "langue": string,                  // code ISO 639-1 de la langue du document (fr, en, he, es, de…)
@@ -116,6 +121,8 @@ function normaliser(r, categories) {
     r.montant_devise = r.montant_ttc; r.montant_ttc = null; r.tva = null; r.montant_ht = null;
   }
   r.langue = String(r.langue || '').toLowerCase().slice(0, 2) || null;
+  r.investissement = r.sens !== 'vente' && r.investissement === true;
+  r.duree_amortissement = r.investissement && Number(r.duree_amortissement) > 0 ? Number(r.duree_amortissement) : null;
   if (r.langue === 'fr' || !r.traduction) r.traduction = null;
   return r;
 }
@@ -361,4 +368,17 @@ totaux, TVA, moyen de paiement, mentions. Garde les montants, dates et numéros 
   return { langue, traduction: langue && langue !== 'fr' && r.traduction ? String(r.traduction) : null };
 }
 
-module.exports = { traduire, lireNoteFrais, excelEnTexte, EXCEL, extrairePages, regrouperPages, normaliserFournisseurs, classerFournisseurs, analyser, classer, extraireLignes, decouperPdf, PAIEMENTS, SOCIETES };
+// Parmi des achats déjà enregistrés, ceux à traiter en investissement (immobilisation), avec la durée d'amortissement.
+async function reperesInvestissements(ops) {
+  const liste = ops.map((o) => `${o.id} | ${o.date} | ${o.tiers || ''} | ${o.libelle} | ${o.categorie || ''} | ${o.ht} € HT`).join('\n');
+  const r = await appel(null, `Voici des achats d'entreprises françaises (id | date | fournisseur | libellé | catégorie | montant HT).
+Indique ceux qui sont des INVESTISSEMENTS à immobiliser selon les règles comptables françaises : bien durable utilisé plus
+d'un an et de plus de 500 € HT (machine, outillage, matériel informatique, mobilier, véhicule, agencements, logiciel acheté).
+Pas les consommables, emballages, marchandises, matières, services, sous-traitance, loyers, abonnements, réparations, repas.
+${liste}
+Réponds UNIQUEMENT avec un objet JSON : { "investissements": [ { "id": number, "duree": number /* années d'amortissement habituelles :
+informatique 3, outillage/machines 5, mobilier 10, véhicule 5, agencements 10, logiciel 1 à 3 */ } ] }`, 4096);
+  return Array.isArray(r.investissements) ? r.investissements : [];
+}
+
+module.exports = { reperesInvestissements, traduire, lireNoteFrais, excelEnTexte, EXCEL, extrairePages, regrouperPages, normaliserFournisseurs, classerFournisseurs, analyser, classer, extraireLignes, decouperPdf, PAIEMENTS, SOCIETES };

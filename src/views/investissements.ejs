@@ -1,0 +1,51 @@
+<%- include('partials/header') %>
+<div class="head"><h1>Investissements</h1></div>
+<p class="muted">Achats immobilisés : au lieu d'être une charge l'année de l'achat, leur montant HT est amorti chaque année (linéaire, au prorata des jours) sur la durée choisie. Le compte de résultat reprend la dotation de chaque exercice.</p>
+
+<form method="get" class="filtres">
+  <select name="entite" onchange="this.form.submit()">
+    <option value="">Toutes les sociétés</option>
+    <% entites.forEach(e => { %><option value="<%= e.id %>" <%= ent === e.id ? 'selected' : '' %>><%= e.nom %></option><% }) %>
+  </select>
+  <label class="inline">Situation au <input type="date" name="date" value="<%= ref %>" onchange="this.form.submit()"></label>
+</form>
+
+<% const tot = rows.reduce((t, o) => ({ base: t.base + o.a.base, cumul: t.cumul + (o.a.cumul || 0), an: t.an + o.dotationAn }), { base: 0, cumul: 0, an: 0 }); %>
+<table class="triable">
+  <thead><tr><th>N°</th><th>Achat</th><th>Société</th><th>Libellé / fournisseur</th><th class="r">Base HT</th>
+    <th>Durée (ans) · mise en service</th><th>Fin</th><th class="r">Dotation <%= an %></th><th class="r">Amorti cumulé</th><th class="r">Valeur restante</th><th>Avancement</th></tr></thead>
+  <tbody>
+  <% rows.forEach(o => { const a = o.a; %>
+    <tr<%- o.invest_a_confirmer ? ' style="background:#fff7e6"' : '' %>>
+      <td><a href="/operations/<%= o.id %>/edit"><%= o.id %></a></td>
+      <td class="nowrap"><%= o.date_op.toLocaleDateString('fr-FR') %></td>
+      <td><%= o.entite || '—' %></td>
+      <td><%= o.libelle %><br><small class="muted"><%= o.tiers || '' %></small>
+        <% if (o.invest_a_confirmer) { %><br><small>⚠ Proposé automatiquement — à confirmer</small><% } %></td>
+      <td class="r nowrap"><%= fmt(a.base) %></td>
+      <td>
+        <form method="post" action="/investissements/<%= o.id %><%= ent ? '?entite=' + ent : '' %>" class="inline" style="display:flex;gap:4px;flex-wrap:wrap;align-items:center">
+          <input name="amort_annees" inputmode="decimal" size="3" value="<%= o.amort_annees != null ? String(Number(o.amort_annees)).replace('.', ',') : '' %>" placeholder="ans" style="width:4em">
+          <input type="date" name="amort_debut" value="<%= o.amort_debut ? new Date(o.amort_debut.getTime() - o.amort_debut.getTimezoneOffset() * 60000).toISOString().slice(0, 10) : '' %>" title="Mise en service (vide = date de l'achat)">
+          <button class="btn small"><%= o.invest_a_confirmer ? 'Confirmer' : 'OK' %></button>
+          <button class="btn small secondary" name="action" value="depense" title="Ce n'est pas un investissement">Dépense</button>
+        </form>
+      </td>
+      <td class="nowrap"><%= a.fin ? a.fin.toLocaleDateString('fr-FR') : '—' %></td>
+      <td class="r nowrap"><%= a.ans ? fmt(o.dotationAn) : '—' %></td>
+      <td class="r nowrap"><%= a.ans ? fmt(a.cumul) : '—' %></td>
+      <td class="r nowrap"><%= a.ans ? fmt(a.vnc) : '—' %></td>
+      <td style="min-width:110px"><% if (a.ans) { %>
+        <div style="background:#eee;border-radius:4px;height:8px"><div style="background:#7a3417;height:8px;border-radius:4px;width:<%= Math.round(a.pct * 100) %>%"></div></div>
+        <small class="muted"><%= Math.round(a.pct * 100) %> %<%= a.pct >= 1 ? ' — totalement amorti' : '' %></small>
+      <% } else { %><small>Durée à indiquer</small><% } %></td>
+    </tr>
+  <% }) %>
+  <% if (!rows.length) { %><tr><td colspan="11" class="muted center">Aucun investissement.</td></tr><% } %>
+  </tbody>
+  <% if (rows.length) { %>
+  <tfoot><tr><th colspan="4">Total</th><th class="r"><%= fmt(tot.base) %></th><th colspan="2"></th>
+    <th class="r"><%= fmt(tot.an) %></th><th class="r"><%= fmt(tot.cumul) %></th><th class="r"><%= fmt(tot.base - tot.cumul) %></th><th></th></tr></tfoot>
+  <% } %>
+</table>
+<%- include('partials/footer') %>

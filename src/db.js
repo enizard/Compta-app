@@ -224,6 +224,11 @@ async function init() {
     ALTER TABLE releves ADD COLUMN IF NOT EXISTS ecart_soldes NUMERIC(12,2);
     ALTER TABLE operations ADD COLUMN IF NOT EXISTS note_tampon TEXT;
     ALTER TABLE operations ADD COLUMN IF NOT EXISTS traduction TEXT;
+    -- Investissement (immobilisation) : amorti sur sa durée au lieu d'être une charge de l'exercice.
+    ALTER TABLE operations ADD COLUMN IF NOT EXISTS investissement BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE operations ADD COLUMN IF NOT EXISTS amort_annees NUMERIC(5,2);   -- durée d'amortissement en années
+    ALTER TABLE operations ADD COLUMN IF NOT EXISTS amort_debut DATE;            -- mise en service (date de l'achat par défaut)
+    ALTER TABLE operations ADD COLUMN IF NOT EXISTS invest_a_confirmer BOOLEAN NOT NULL DEFAULT FALSE; -- proposé automatiquement
     ALTER TABLE operations ADD COLUMN IF NOT EXISTS devise TEXT;                -- document en devise étrangère (ILS, USD…) ; NULL = euros
     ALTER TABLE operations ADD COLUMN IF NOT EXISTS montant_devise NUMERIC(12,2); -- total du document dans sa devise       -- ticket en langue étrangère : traduction française ('' = déjà en français)
     ALTER TABLE operations ADD COLUMN IF NOT EXISTS justif_orig_type TEXT; -- type du fichier d'origine quand le justificatif a été converti en PDF

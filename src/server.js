@@ -159,7 +159,7 @@ function buildFilters(q) {
 
 const OPS_SELECT = `
   SELECT o.id, o.date_op, o.type, o.libelle, o.tiers, o.montant_ttc, o.tva, o.notes,
-         o.justif_nom, o.justif_type, o.recu_type, o.invites, o.objet, o.type_document, o.reglement_saisi, o.perso, o.note_tampon, o.devise, o.montant_devise, o.traduction, o.entite_id, o.categorie_id, o.paiement, o.carte, o.livraison, o.reglement, o.montant_debite, o.numero_facture, to_char(o.date_paiement, 'YYYY-MM-DD') AS date_paiement, o.recu_nom,
+         o.justif_nom, o.justif_type, o.recu_type, o.invites, o.objet, o.type_document, o.reglement_saisi, o.perso, o.note_tampon, o.devise, o.montant_devise, o.traduction, o.investissement, o.amort_annees, to_char(o.amort_debut, 'YYYY-MM-DD') AS amort_debut, o.invest_a_confirmer, o.entite_id, o.categorie_id, o.paiement, o.carte, o.livraison, o.reglement, o.montant_debite, o.numero_facture, to_char(o.date_paiement, 'YYYY-MM-DD') AS date_paiement, o.recu_nom,
          e.nom AS entite, c.nom AS categorie, u.nom AS auteur,
          EXISTS (SELECT 1 FROM lignes x WHERE x.operation_id = o.id) AS rapprochee,
          o.compense_avec, EXISTS (SELECT 1 FROM lignes x WHERE x.operation_id = o.compense_avec) AS compense_rapprochee,
@@ -1021,6 +1021,8 @@ app.get('/depot/:id', requireAuth, async (req, res) => {
     type_document: r.type_document || null,
     devise: r.devise || 'EUR',
     montant_devise: r.montant_devise ?? null,
+    investissement: !!r.investissement,
+    amort_annees: r.duree_amortissement || null,
     traduction: r.traduction || null,
   };
   // Document en devise étrangère : montant en euros estimé au cours BCE du jour du document.
@@ -1288,8 +1290,18 @@ async function repasIncomplet(v, b) {
 }
 const MSG_REPAS = 'Repas / réception : les invités (noms, fonctions, sociétés) et l\'objet du rendez-vous sont obligatoires.';
 
+// Investissement : nature choisie sur la fiche (dépense ou investissement), durée et mise en service.
+async function enregistrerInvest(opId, b) {
+  if (b.investissement === undefined) return;
+  const inv = b.investissement === '1' && b.type !== 'recette';
+  const ans = inv && b.amort_annees ? Number(String(b.amort_annees).replace(',', '.')) : null;
+  await pool.query(`UPDATE operations SET investissement=$2, amort_annees=$3, amort_debut=$4, invest_a_confirmer=FALSE WHERE id=$1`,
+    [opId, inv, Number.isFinite(ans) && ans > 0 ? ans : null, inv && b.amort_debut ? b.amort_debut : null]);
+}
+
 // Devise du document (et traduction lue au dépôt) : enregistrées avant le tampon.
 async function enregistrerDevise(opId, b, traduction) {
+  await enregistrerInvest(opId, b);
   const devise = /^[A-Z]{3}$/.test(b.devise || '') && b.devise !== 'EUR' ? b.devise : null;
   const md = devise && b.montant_devise ? Number(String(b.montant_devise).replace(/\s/g, '').replace(',', '.')) : null;
   await pool.query('UPDATE operations SET devise=$2, montant_devise=$3 WHERE id=$1', [opId, devise, Number.isFinite(md) ? md : null]);
@@ -2527,6 +2539,74 @@ function periodeExercice(debut, annee) {
 }
 const frDate = (iso) => iso.split('-').reverse().join('/');
 
+// ---------- investissements (immobilisations) ----------
+// Amortissement linéaire au prorata des jours : base HT répartie de la mise en service sur la durée en années.
+const JOUR = 864e5;
+function amortissement(o, ref = new Date()) {
+  const base = Number(o.montant_ttc) - Number(o.tva || 0);
+  const debut = new Date(o.amort_debut || o.date_op);
+  const ans = Number(o.amort_annees) || 0;
+  if (!ans) return { base, debut, ans: null };
+  const fin = new Date(debut); fin.setMonth(fin.getMonth() + Math.round(ans * 12));
+  const duree = (fin - debut) / JOUR;
+  const part = (a, b) => Math.max(0, (Math.min(b, fin) - Math.max(a, debut)) / JOUR) / duree * base;
+  const cumul = Math.min(base, part(debut, new Date(ref.getTime() + JOUR)));
+  return { base, debut, fin, ans, annuel: base / ans, cumul, vnc: base - cumul, pct: base ? cumul / base : 0, part };
+}
+
+const INVEST_SELECT = `SELECT o.id, o.date_op, o.libelle, o.tiers, o.montant_ttc, o.tva, o.amort_annees, o.amort_debut, o.invest_a_confirmer,
+    o.entite_id, e.nom AS entite FROM operations o LEFT JOIN entites e ON e.id = o.entite_id
+  WHERE o.investissement AND o.type = 'depense' AND NOT o.perso`;
+
+app.get('/investissements', requireAdmin, async (req, res) => {
+  const { entites } = await refs();
+  const ent = Number(req.query.entite) || null;
+  const ref = req.query.date ? new Date(req.query.date) : new Date();
+  const { rows } = await pool.query(`${INVEST_SELECT} ${ent ? 'AND o.entite_id = $1' : ''} ORDER BY o.invest_a_confirmer DESC, o.date_op DESC`, ent ? [ent] : []);
+  const an = ref.getFullYear(), d1 = new Date(an, 0, 1), d2 = new Date(an + 1, 0, 1);
+  for (const o of rows) { o.a = amortissement(o, ref); o.dotationAn = o.a.ans ? o.a.part(d1, d2) : 0; }
+  res.render('investissements', { rows, entites, ent, ref: ref.toISOString().slice(0, 10), an });
+});
+
+app.post('/investissements/:id', requireAdmin, async (req, res) => {
+  const b = req.body || {};
+  if (b.action === 'depense') {
+    await pool.query('UPDATE operations SET investissement=FALSE, invest_a_confirmer=FALSE WHERE id=$1', [req.params.id]);
+    flash(req, `Opération n° ${req.params.id} traitée en dépense.`);
+  } else {
+    const ans = Number(String(b.amort_annees || '').replace(',', '.'));
+    await pool.query('UPDATE operations SET amort_annees=$2, amort_debut=$3, invest_a_confirmer=FALSE WHERE id=$1',
+      [req.params.id, Number.isFinite(ans) && ans > 0 ? ans : null, b.amort_debut || null]);
+    flash(req, `Investissement n° ${req.params.id} enregistré.`);
+  }
+  res.redirect(`/investissements${req.query.entite ? `?entite=${Number(req.query.entite)}` : ''}`);
+});
+
+// Achats déjà enregistrés : repérage des investissements (proposés, à confirmer), en arrière-plan.
+let reperageEnCours = false;
+app.post('/admin/investissements/reperer', requireAdmin, async (req, res) => {
+  const { rows } = await pool.query(`SELECT o.id, o.date_op::text AS date, o.tiers, o.libelle, c.nom AS categorie,
+      ROUND(o.montant_ttc - COALESCE(o.tva, 0), 2) AS ht
+    FROM operations o LEFT JOIN categories c ON c.id = o.categorie_id
+    WHERE o.type = 'depense' AND NOT o.investissement AND NOT o.perso AND o.montant_ttc - COALESCE(o.tva, 0) >= 500
+      AND COALESCE(c.nom, '') !~* 'loyer|salaire|imp[ôo]t|assurance|honoraire|banque|sous-traitance'
+    ORDER BY o.id`);
+  res.json({ a_examiner: rows.length, deja_en_cours: reperageEnCours });
+  if (reperageEnCours) return;
+  reperageEnCours = true;
+  try {
+    for (let i = 0; i < rows.length; i += 60) {
+      const lot = rows.slice(i, i + 60);
+      const trouves = await require('./analyse').reperesInvestissements(lot);
+      for (const t of trouves) {
+        if (!lot.some((o) => o.id === Number(t.id))) continue;
+        await pool.query(`UPDATE operations SET investissement=TRUE, invest_a_confirmer=TRUE, amort_annees=COALESCE(amort_annees, $2)
+          WHERE id=$1 AND NOT investissement`, [Number(t.id), Number(t.duree) > 0 ? Number(t.duree) : null]);
+      }
+    }
+  } catch (e) { console.error('Repérage investissements :', e.message); } finally { reperageEnCours = false; }
+});
+
 app.get('/resultat', requireAdmin, async (req, res) => {
   const { rows: entites } = await pool.query('SELECT id, nom, debut_exercice FROM entites ORDER BY nom');
   // Exercices proposés : clos l'année de chaque opération (ou l'année suivante pour les exercices décalés).
@@ -2552,8 +2632,18 @@ app.get('/resultat', requireAdmin, async (req, res) => {
       SUM(o.montant_ttc - COALESCE(o.tva, 0)) AS ht
     FROM operations o LEFT JOIN categories c ON c.id = o.categorie_id
       JOIN p ON p.id = COALESCE(o.entite_id, 0) AND o.date_op BETWEEN p.debut AND p.fin
-    WHERE NOT o.perso
+    WHERE NOT o.perso AND NOT o.investissement
     GROUP BY 1, 2, 3`, P);
+  // Investissements : pas en charge l'année d'achat, mais la dotation aux amortissements de chaque exercice.
+  const { rows: inv } = await pool.query(INVEST_SELECT);
+  for (const o of inv) {
+    const a = amortissement(o);
+    if (!a.ans) continue;
+    const p = periodes.find((x) => x.id === (o.entite_id || 0));
+    if (!p) continue;
+    const d = a.part(new Date(p.debut), new Date(new Date(p.fin).getTime() + JOUR));
+    if (d > 0.005) rows.push({ type: 'depense', categorie: 'Dotations aux amortissements', entite_id: o.entite_id, ht: d });
+  }
   // Mouvements bancaires de l'exercice sans opération (pas encore rapprochés) : non compris, signalés à part.
   const { rows: nr } = await pool.query(`${cte}
     SELECT c.entite_id, SUM(l.montant) FILTER (WHERE l.montant > 0) AS entrees, SUM(-l.montant) FILTER (WHERE l.montant < 0) AS sorties
@@ -2564,7 +2654,7 @@ app.get('/resultat', requireAdmin, async (req, res) => {
     const cats = {};
     for (const r of rows.filter((x) => x.type === type)) {
       cats[r.categorie] = cats[r.categorie] || {};
-      cats[r.categorie][r.entite_id || 0] = Number(r.ht);
+      cats[r.categorie][r.entite_id || 0] = (cats[r.categorie][r.entite_id || 0] || 0) + Number(r.ht);
     }
     return Object.entries(cats).map(([nom, v]) => ({ nom, v })).sort((a, b) =>
       Object.values(b.v).reduce((s, x) => s + x, 0) - Object.values(a.v).reduce((s, x) => s + x, 0));

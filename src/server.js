@@ -2372,6 +2372,20 @@ setTimeout(async () => {
         reglement='Partiellement réglé', reglement_saisi=TRUE WHERE id IN (1420, 1396)`);
       await pool.query("INSERT INTO app_config (cle, valeur) VALUES ('complements_1', '1') ON CONFLICT DO NOTHING");
     }
+    // 1310 : ticket effacé, retrouvé sur la carte CIC SaN (La Toque d'Or, Romainville, 10/06/2026, 12,90 €) ; infos écrites sur le ticket.
+    if (!(await pool.query("SELECT 1 FROM app_config WHERE cle='ticket_1310'")).rows[0]) {
+      const { rows: l } = await pool.query(`SELECT l.id FROM lignes l JOIN comptes c ON c.id=l.compte_id WHERE l.date_op='2026-06-10'
+        AND l.montant=-12.90 AND l.libelle ILIKE '%TOQUE D%OR%' AND l.operation_id IS NULL AND c.numero='9570'`);
+      if (l[0] && (await pool.query("SELECT 1 FROM operations WHERE id=1310 AND montant_ttc=12.90")).rows[0]) {
+        await pool.query(`UPDATE operations SET date_op='2026-06-10', tiers='La Toque d''Or (Romainville)', libelle='Repas au restaurant',
+          tva=1.17, paiement='CB CIC', reglement='Réglé', reglement_saisi=TRUE, date_paiement='2026-06-10',
+          note_tampon='Ticket effacé, complété d''après le relevé de la carte CIC …9570 : La Toque d''Or, Romainville, le 10/06/2026. Total TTC 12,90 € dont TVA 10 % 1,17 € (HT 11,73 €), payé par CB CIC.',
+          updated_at=NOW() WHERE id=1310`);
+        await pool.query('UPDATE lignes SET operation_id=1310 WHERE id=$1', [l[0].id]);
+        await tamponner(1310, libPaiement);
+      }
+      await pool.query("INSERT INTO app_config (cle, valeur) VALUES ('ticket_1310', '1') ON CONFLICT DO NOTHING");
+    }
     // 1388 : bordereaux de 4 remises de chèques LMF du 23/02/2026 (Cash Services Meudon) → 4 recettes rapprochées des remises.
     if (!(await pool.query("SELECT 1 FROM app_config WHERE cle='remises_1388'")).rows[0]) {
       const { rows: ok } = await pool.query("SELECT 1 FROM operations WHERE id=1388 AND tiers ILIKE 'Cash Services%'");

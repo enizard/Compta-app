@@ -982,7 +982,10 @@ app.post('/depot/:id/relire', requireAuth, async (req, res) => {
       || docs.find((x) => r.position && x.position === r.position) || (docs.length === 1 ? docs[0] : null) || docs[0];
     // Ce que la nouvelle lecture ne voit pas (null) garde la valeur de la précédente.
     const garde = doc ? Object.fromEntries(Object.entries(doc).filter(([, x]) => x !== null && x !== undefined && x !== '')) : null;
-    if (doc) await pool.query('UPDATE depots SET resultat=$2 WHERE id=$1', [d.id, { ...r, ...garde }]);
+    const nouveau = doc ? { ...r, ...garde } : null;
+    // Document en devise : l'ancien montant (lu comme des euros) ne vaut plus, les euros seront estimés au cours du jour.
+    if (nouveau && nouveau.devise && nouveau.devise !== 'EUR') { nouveau.montant_ttc = null; nouveau.tva = null; nouveau.montant_ht = null; }
+    if (doc) await pool.query('UPDATE depots SET resultat=$2 WHERE id=$1', [d.id, nouveau]);
     flash(req, doc ? 'Document relu.' : 'Rien de lisible sur ce document.', doc ? 'ok' : 'err');
   } catch (e) { flash(req, `Relecture impossible : ${e.message}`, 'err'); }
   res.redirect(`/depot/${d.id}`);
@@ -1026,7 +1029,7 @@ app.get('/depot/:id', requireAuth, async (req, res) => {
     traduction: r.traduction || null,
   };
   // Document en devise étrangère : montant en euros estimé au cours BCE du jour du document.
-  if (op.devise !== 'EUR' && op.montant_devise && op.montant_ttc == null) {
+  if (op.devise !== 'EUR' && op.montant_devise && (op.montant_ttc == null || Number(op.montant_ttc) === Number(op.montant_devise))) {
     const c = await coursEnEuros(op.devise, op.date_op);
     if (c) { op.montant_ttc = Math.round(op.montant_devise * c.cours * 100) / 100; op.cours_estime = +c.cours.toFixed(5); op.cours_date = new Date(c.date).toLocaleDateString('fr-FR'); }
   }

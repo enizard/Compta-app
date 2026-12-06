@@ -102,7 +102,7 @@
       <td class="muted nowrap" title="Numéro de la ligne de relevé">L<%= l.id %></td>
       <td><%= l.date_op.toLocaleDateString('fr-FR') %></td>
       <% if (compte.tous) { %><td class="nowrap"><%= l.compte_lib %></td><% } %>
-      <td><%= l.libelle %><% if (l.signe_corrige) { %> <small class="muted" title="Lue avec le mauvais signe à l'import, corrigée par le contrôle des soldes">(signe corrigé)</small><% } %><% if (l.categorie && !l.operation_id) { %> <small class="muted">· <%= l.categorie %></small><% } %></td>
+      <td><%= l.libelle %><% if (l.tag) { %> <span class="badge warn"><%= l.tag %></span><% } %><% if (l.signe_corrige) { %> <small class="muted" title="Lue avec le mauvais signe à l'import, corrigée par le contrôle des soldes">(signe corrigé)</small><% } %><% if (l.categorie && !l.operation_id) { %> <small class="muted">· <%= l.categorie %></small><% } %></td>
       <td class="r <%= Number(l.montant) < 0 ? 'neg' : 'pos' %>"><%= fmt(l.montant) %></td>
       <td>
         <% if (l.intergroup && !l.operation_id) { %>

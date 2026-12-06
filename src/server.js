@@ -1315,7 +1315,16 @@ async function enregistrerDevise(opId, b, traduction) {
   if (traduction !== undefined) await pool.query('UPDATE operations SET traduction=$2 WHERE id=$1 AND traduction IS NULL', [opId, traduction]);
 }
 
+// Document en devise sans montant en euros saisi : estimé au cours BCE du jour du document.
+async function estimerEuros(b) {
+  if (String(b.montant_ttc || '').trim() || !b.devise || b.devise === 'EUR' || !b.montant_devise || !b.date_op) return;
+  const md = toNum(b.montant_devise);
+  const c = Number.isFinite(md) ? await coursEnEuros(b.devise, b.date_op) : null;
+  if (c) { b.montant_ttc = String(Math.round(md * c.cours * 100) / 100); b.tva = '0'; }
+}
+
 app.post('/operations', requireAuth, upload.single('justificatif'), async (req, res) => {
+  await estimerEuros(req.body);
   const v = opValues(req.body);
   if (validOp(v) && await repasIncomplet(v, req.body)) {
     flash(req, MSG_REPAS, 'err');
@@ -1430,6 +1439,7 @@ app.get('/operations/:id/edit', requireAuth, async (req, res) => {
 });
 
 app.post('/operations/:id', requireAuth, upload.single('justificatif'), async (req, res) => {
+  await estimerEuros(req.body);
   const v = opValues(req.body);
   if (!validOp(v)) { flash(req, 'Champs obligatoires manquants ou montant invalide.', 'err'); return res.redirect(`/operations/${req.params.id}/edit`); }
   if (await repasIncomplet(v, req.body)) { flash(req, MSG_REPAS, 'err'); return res.redirect(`/operations/${req.params.id}/edit`); }
@@ -2010,6 +2020,33 @@ app.post('/admin/tickets/traduire', requireAdmin, async (req, res) => {
 });
 app.get('/admin/tickets/traduits', requireAdmin, async (req, res) => res.json((await pool.query(
   "SELECT id, tiers, date_op::text AS date FROM operations WHERE COALESCE(traduction, '') <> '' ORDER BY id")).rows));
+// Opérations déjà enregistrées : devise et traduction relues sur le justificatif (montant en devise → euros).
+app.post('/admin/operations/devises', requireAdmin, async (req, res) => {
+  const ids = String((req.body || {}).ids || '').split(/[^0-9]+/).map(Number).filter(Boolean);
+  const out = [];
+  for (const id of ids) {
+    const { rows } = await pool.query(`SELECT o.id, o.date_op::text AS date, COALESCE(o.justif_orig, o.justif_data) AS doc,
+        COALESCE(CASE WHEN o.justif_orig IS NOT NULL THEN o.justif_orig_type END, o.justif_type) AS type, o.montant_ttc,
+        EXISTS (SELECT 1 FROM lignes l WHERE l.operation_id = o.id) AS rapprochee FROM operations o WHERE o.id=$1`, [id]);
+    const o = rows[0];
+    if (!o || !o.doc) { out.push({ id, erreur: 'pas de justificatif' }); continue; }
+    try {
+      const r = await require('./analyse').lireDevise(o.doc, o.type);
+      if (r.devise !== 'EUR') {
+        const md = r.total || Number(o.montant_ttc);
+        const c = await coursEnEuros(r.devise, o.date);
+        await pool.query(`UPDATE operations SET devise=$2, montant_devise=$3, tva=0,
+            montant_ttc = CASE WHEN $5 THEN montant_ttc ELSE COALESCE($4, montant_ttc) END, updated_at=NOW() WHERE id=$1`,
+          [id, r.devise, md, c ? Math.round(md * c.cours * 100) / 100 : null, o.rapprochee]);
+      }
+      await pool.query('UPDATE operations SET traduction=$2 WHERE id=$1', [id, r.traduction || '']);
+      await tamponner(id, libPaiement);
+      out.push({ id, devise: r.devise, total: r.total, traduit: !!r.traduction });
+    } catch (e) { out.push({ id, erreur: e.message }); }
+  }
+  res.json(out);
+});
+
 app.get('/admin/releves/incomplets', requireAdmin, async (req, res) => res.json((await pool.query(SQL_INCOMPLETS + ' ORDER BY r.id')).rows));
 app.post('/admin/releves/relire-incomplets', requireAdmin, async (req, res) => {
   const ids = [].concat((req.body || {}).id || []).map(Number).filter(Boolean);

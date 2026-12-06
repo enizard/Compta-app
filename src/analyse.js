@@ -381,4 +381,17 @@ informatique 3, outillage/machines 5, mobilier 10, véhicule 5, agencements 10, 
   return Array.isArray(r.investissements) ? r.investissements : [];
 }
 
-module.exports = { reperesInvestissements, traduire, lireNoteFrais, excelEnTexte, EXCEL, extrairePages, regrouperPages, normaliserFournisseurs, classerFournisseurs, analyser, classer, extraireLignes, decouperPdf, PAIEMENTS, SOCIETES };
+// Devise, total, langue et traduction française d'un justificatif déjà enregistré.
+async function lireDevise(buffer, mimetype) {
+  const block = await toContentBlock(buffer, mimetype);
+  const r = await appel(block, `Ce document (ticket ou facture) peut être à l'envers ou dans une autre langue ou un autre alphabet (hébreu…).
+Donne sa devise, son total payé dans cette devise, sa langue et, s'il n'est pas en français, sa traduction française intégrale
+ligne par ligne (commerçant, date, articles et prix, totaux, paiement). Réponds UNIQUEMENT avec un objet JSON :
+{ "devise": "code ISO 4217 (EUR, ILS pour ₪ / NIS / ש\"ח, USD…)", "total": number|null, "langue": "code ISO 639-1",
+  "traduction": "texte, lignes séparées par \\n" | null }`, 4096);
+  const devise = /^[A-Z]{3}$/.test(String(r.devise || '').toUpperCase()) ? String(r.devise).toUpperCase() : 'EUR';
+  const langue = String(r.langue || '').toLowerCase().slice(0, 2);
+  return { devise, total: Number(r.total) || null, langue, traduction: langue && langue !== 'fr' && r.traduction ? String(r.traduction) : null };
+}
+
+module.exports = { lireDevise, reperesInvestissements, traduire, lireNoteFrais, excelEnTexte, EXCEL, extrairePages, regrouperPages, normaliserFournisseurs, classerFournisseurs, analyser, classer, extraireLignes, decouperPdf, PAIEMENTS, SOCIETES };

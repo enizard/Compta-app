@@ -284,7 +284,9 @@
       document.querySelectorAll('.champ-invest').forEach((x) => { x.hidden = !inv; });
     }));
     if (f.type) f.type.addEventListener('change', () => { document.getElementById('blocNature').hidden = f.type.value === 'recette'; });
-    if (f.devise) f.devise.addEventListener('change', () => { document.getElementById('blocDevise').hidden = f.devise.value === 'EUR'; });
+    // Devise étrangère : le montant en euros peut rester vide (estimé au cours du jour à l'enregistrement).
+    const majDevise = () => { document.getElementById('blocDevise').hidden = f.devise.value === 'EUR'; f.montant_ttc.required = f.devise.value === 'EUR' || !f.montant_devise.value; };
+    if (f.devise) { f.devise.addEventListener('change', majDevise); f.montant_devise.addEventListener('input', majDevise); majDevise(); }
     // Moyens de paiement selon la société choisie.
     const MOYENS = <%- JSON.stringify(typeof moyens !== 'undefined' ? moyens : {}) %>, NOMS = <%- JSON.stringify(Object.fromEntries(entites.map(e => [e.id, e.nom]))) %>;
     const COURT = { 'Simple and New': 'SAN', 'SCI E NIZARD': 'SCI' };

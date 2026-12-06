@@ -2372,6 +2372,29 @@ setTimeout(async () => {
         reglement='Partiellement réglé', reglement_saisi=TRUE WHERE id IN (1420, 1396)`);
       await pool.query("INSERT INTO app_config (cle, valeur) VALUES ('complements_1', '1') ON CONFLICT DO NOTHING");
     }
+    // 1388 : bordereaux de 4 remises de chèques LMF du 23/02/2026 (Cash Services Meudon) → 4 recettes rapprochées des remises.
+    if (!(await pool.query("SELECT 1 FROM app_config WHERE cle='remises_1388'")).rows[0]) {
+      const { rows: ok } = await pool.query("SELECT 1 FROM operations WHERE id=1388 AND tiers ILIKE 'Cash Services%'");
+      if (ok[0]) {
+        const lmf = (await pool.query("SELECT id FROM entites WHERE nom='LMF'")).rows[0].id;
+        const cat = ((await pool.query("SELECT id FROM categories WHERE nom='Ventes / honoraires'")).rows[0] || {}).id || null;
+        const lib = (n) => `Remise de chèques du 23/02/2026 (${n} chèque${n > 1 ? 's' : ''}) — Cash Services Meudon`;
+        await pool.query(`UPDATE operations SET type='recette', entite_id=$1, categorie_id=$2, libelle=$3, tiers='Remise de chèques',
+          montant_ttc=183.79, tva=0, paiement='Virement / prélèvement CIC', reglement='Réglé', reglement_saisi=TRUE, date_paiement='2026-02-23',
+          notes='Bordereaux des 4 remises du 23/02/2026 (10 chèques au total) : 540,00 + 506,83 + 183,79 + 135,79', updated_at=NOW() WHERE id=1388`,
+        [lmf, cat, lib(2)]);
+        await pool.query("UPDATE lignes SET operation_id=1388 WHERE id=2320 AND operation_id IS NULL");
+        for (const [ligne, montant, n] of [[2319, 506.83, 5], [2318, 540.00, 1], [2317, 135.79, 2]]) {
+          const { rows } = await pool.query(`INSERT INTO operations (entite_id, date_op, type, categorie_id, libelle, tiers, montant_ttc, tva, paiement,
+              reglement, reglement_saisi, date_paiement, notes, justif_nom, justif_type, justif_data, justif_orig, justif_orig_type, type_document)
+            SELECT entite_id, date_op, type, categorie_id, $1, tiers, $2, 0, paiement, reglement, TRUE, date_paiement, notes,
+              justif_nom, justif_type, justif_data, justif_orig, justif_orig_type, type_document FROM operations WHERE id=1388 RETURNING id`,
+          [lib(n), montant]);
+          await pool.query('UPDATE lignes SET operation_id=$1 WHERE id=$2 AND operation_id IS NULL', [rows[0].id, ligne]);
+        }
+      }
+      await pool.query("INSERT INTO app_config (cle, valeur) VALUES ('remises_1388', '1') ON CONFLICT DO NOTHING");
+    }
     // Photos converties en PDF (traduction) : page refaite aux proportions de la photo (une fois).
     if (!(await pool.query("SELECT 1 FROM app_config WHERE cle='photos_pdf_1'")).rows[0]) {
       await pool.query("INSERT INTO app_config (cle, valeur) VALUES ('photos_pdf_1', '1') ON CONFLICT DO NOTHING");

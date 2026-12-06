@@ -252,7 +252,8 @@ function ecarts(op, compte, nomsEntites) {
     e.push(`société saisie « ${nomsEntites[op.entite_id] || '?'} », le relevé indique « ${nomsEntites[compte.entite_id] || '?'} »`);
   }
   const attendu = paiementAttendu({ ...compte, libelle: op.ligne_libelle || compte.libelle });
-  const okCompte = compte.nature === 'compte' && [attendu, 'Autre'].includes(op.paiement) && VIREMENTS.includes(attendu) || (compte.nature === 'compte' && op.paiement === 'Autre');
+  // Sur un compte courant, un virement de la même banque (ou « Autre ») n'est pas un écart, même pour un « PAIEMENT CB ».
+  const okCompte = compte.nature === 'compte' && (op.paiement === 'Autre' || (VIREMENTS.includes(op.paiement) && op.paiement === paiementAttendu({ ...compte, libelle: '' })));
   if (op.paiement && op.paiement !== attendu && !okCompte) {
     e.push(`paiement saisi « ${op.paiement} », le relevé indique « ${attendu} »`);
   }

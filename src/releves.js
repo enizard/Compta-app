@@ -81,6 +81,22 @@ async function rapprocher() {
     }
   }
 
+  // 1 bis) Prélèvement AMEX sur le compte courant ↔ relevé AMEX de la même société arrêté juste avant
+  // (le relevé AMEX contient aussi les remboursements et paiements : on rapproche par la date, pas par le montant).
+  const { rows: amex } = await pool.query(`
+    SELECT l.id, l.date_op, c.entite_id FROM lignes l JOIN comptes c ON c.id = l.compte_id
+    WHERE c.nature = 'compte' AND l.libelle ~* 'AMERICAN EXPRESS' AND l.montant < 0
+      AND l.releve_carte_id IS NULL AND l.operation_id IS NULL AND NOT l.ignoree AND l.note_frais_id IS NULL
+    ORDER BY l.date_op`);
+  for (const a of amex) {
+    const { rows } = await pool.query(`
+      SELECT r.id FROM releves r JOIN comptes c ON c.id = r.compte_id
+      WHERE c.banque = 'AMEX' AND c.entite_id = $1 AND r.periode_fin BETWEEN $2::date - 45 AND $2::date
+        AND NOT EXISTS (SELECT 1 FROM lignes x WHERE x.releve_carte_id = r.id)
+      ORDER BY r.periode_fin DESC LIMIT 1`, [a.entite_id, a.date_op]);
+    if (rows[0]) { await pool.query('UPDATE lignes SET releve_carte_id=$1 WHERE id=$2', [rows[0].id, a.id]); auto++; }
+  }
+
   // 2) Lignes de mouvement ↔ opérations saisies (tickets, factures).
   const { rows: lignes } = await pool.query(`
     SELECT l.id, l.montant, l.date_op, l.libelle, c.nature, c.banque, c.entite_id

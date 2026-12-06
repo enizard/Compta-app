@@ -1800,7 +1800,7 @@ app.get('/rapprochement', requireAuth, async (req, res) => {
   const idsComptes = tous ? visibles.map((c) => c.id) : [compte.id];
   const parId = Object.fromEntries(comptes.map((c) => [c.id, c]));
   // Filtre de statut : à rapprocher (par défaut), rapproché, rapprochement non nécessaire, toutes, incohérences.
-  const filtre = ['tout', 'ecarts', 'rapproche', 'non_necessaire', 'session', 'rien'].includes(req.query.filtre) ? req.query.filtre : 'a_faire';
+  const filtre = ['tout', 'ecarts', 'rapproche', 'non_necessaire', 'session', 'rien', 'revenu'].includes(req.query.filtre) ? req.query.filtre : 'a_faire';
   const moisFiltre = /^\d{4}-\d{2}$/.test(req.query.mois || '') ? req.query.mois : '';
   // Statut d'une ligne : non nécessaire = ignorée, ou couverte par une écriture automatique sans justificatif
   // (rien à faire, session annuelle, encaissement automatique) ; rapproché = opération ou relevé de carte ; sinon à rapprocher.
@@ -1813,6 +1813,7 @@ app.get('/rapprochement', requireAuth, async (req, res) => {
         (SELECT COUNT(*) FROM lignes x WHERE x.releve_id = r.id)::int AS rc_nb,
         -- Fournisseur « session annuelle » ou « rien à faire » : statut propre, hors des lignes à rapprocher.
         CASE WHEN (l.intergroup AND l.operation_id IS NULL) OR l.ignoree THEN 'non_necessaire'
+             WHEN o.notes LIKE 'Encaissement automatique%' AND o.justif_data IS NULL THEN 'revenu'
              WHEN f.mode IN ('session', 'rien') AND (o.id IS NULL OR o.justif_data IS NULL) THEN f.mode
              WHEN o.id IS NOT NULL AND o.justif_data IS NULL AND (o.justif_attendu
                OR o.notes LIKE 'Écriture automatique%' OR o.notes LIKE 'Encaissement automatique%') THEN 'non_necessaire'
@@ -1826,7 +1827,7 @@ app.get('/rapprochement', requireAuth, async (req, res) => {
       WHERE l.compte_id = ANY($1) AND ($2 = '' OR to_char(l.date_op, 'YYYY-MM') = $2)
     ) x
     WHERE ${filtre === 'a_faire' ? "statut = 'a_rapprocher'" : filtre === 'rapproche' ? "statut = 'rapproche'"
-      : ['non_necessaire', 'session', 'rien'].includes(filtre) ? `statut = '${filtre}'` : filtre === 'ecarts' ? 'operation_id IS NOT NULL AND NOT ecart_accepte' : 'TRUE'}
+      : ['non_necessaire', 'session', 'rien', 'revenu'].includes(filtre) ? `statut = '${filtre}'` : filtre === 'ecarts' ? 'operation_id IS NOT NULL AND NOT ecart_accepte' : 'TRUE'}
     ORDER BY date_op DESC, id DESC`, [idsComptes, moisFiltre]);
   const { rows: moisDispo } = await pool.query(`SELECT DISTINCT to_char(date_op, 'YYYY-MM') AS m FROM lignes WHERE compte_id = ANY($1) ORDER BY m DESC`, [idsComptes]);
   const nomsEntites = Object.fromEntries((await refs()).entites.map((e) => [e.id, e.nom]));

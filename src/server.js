@@ -914,7 +914,7 @@ async function listeComptes() {
   const { rows } = await pool.query(`
     SELECT c.*, e.nom AS entite,
       COUNT(l.id) FILTER (WHERE l.operation_id IS NULL AND l.releve_carte_id IS NULL AND NOT l.ignoree AND l.note_frais_id IS NULL AND NOT l.intergroup
-        AND COALESCE(f.mode, '') NOT IN ('session', 'rien'))::int AS a_rapprocher
+        AND COALESCE(f.mode, '') NOT IN ('session', 'rien') AND l.libelle !~* 'REMUNERATION')::int AS a_rapprocher
     FROM comptes c LEFT JOIN entites e ON e.id = c.entite_id LEFT JOIN lignes l ON l.compte_id = c.id
     LEFT JOIN fournisseurs f ON f.id = l.fournisseur_id
     GROUP BY c.id, e.nom ORDER BY e.nom NULLS LAST, c.banque, c.nature`);
@@ -1800,7 +1800,7 @@ app.get('/rapprochement', requireAuth, async (req, res) => {
   const idsComptes = tous ? visibles.map((c) => c.id) : [compte.id];
   const parId = Object.fromEntries(comptes.map((c) => [c.id, c]));
   // Filtre de statut : à rapprocher (par défaut), rapproché, rapprochement non nécessaire, toutes, incohérences.
-  const filtre = ['tout', 'ecarts', 'rapproche', 'non_necessaire', 'session', 'rien', 'revenu'].includes(req.query.filtre) ? req.query.filtre : 'a_faire';
+  const filtre = ['tout', 'ecarts', 'rapproche', 'non_necessaire', 'session', 'rien', 'revenu', 'remuneration'].includes(req.query.filtre) ? req.query.filtre : 'a_faire';
   const moisFiltre = /^\d{4}-\d{2}$/.test(req.query.mois || '') ? req.query.mois : '';
   // Statut d'une ligne : non nécessaire = ignorée, ou couverte par une écriture automatique sans justificatif
   // (rien à faire, session annuelle, encaissement automatique) ; rapproché = opération ou relevé de carte ; sinon à rapprocher.
@@ -1813,6 +1813,7 @@ app.get('/rapprochement', requireAuth, async (req, res) => {
         (SELECT COUNT(*) FROM lignes x WHERE x.releve_id = r.id)::int AS rc_nb,
         -- Fournisseur « session annuelle » ou « rien à faire » : statut propre, hors des lignes à rapprocher.
         CASE WHEN l.ignoree AND l.montant > 0 AND l.libelle ~* 'PRELEVEMENT AUTOMATIQUE ENREGISTRE' THEN 'reglement_carte'
+             WHEN l.libelle ~* 'REMUNERATION' AND l.montant < 0 AND (o.id IS NULL OR o.justif_data IS NULL) THEN 'remuneration'
              WHEN (l.intergroup AND l.operation_id IS NULL) OR l.ignoree THEN 'non_necessaire'
              WHEN o.notes LIKE 'Encaissement automatique%' AND o.justif_data IS NULL THEN 'revenu'
              WHEN f.mode IN ('session', 'rien') AND (o.id IS NULL OR o.justif_data IS NULL) THEN f.mode
@@ -1829,7 +1830,7 @@ app.get('/rapprochement', requireAuth, async (req, res) => {
     ) x
     WHERE ${filtre === 'a_faire' ? "statut = 'a_rapprocher'" : filtre === 'rapproche' ? "statut = 'rapproche'"
       : filtre === 'non_necessaire' ? "statut IN ('non_necessaire', 'reglement_carte')"
-      : ['session', 'rien', 'revenu'].includes(filtre) ? `statut = '${filtre}'` : filtre === 'ecarts' ? 'operation_id IS NOT NULL AND NOT ecart_accepte' : 'TRUE'}
+      : ['session', 'rien', 'revenu', 'remuneration'].includes(filtre) ? `statut = '${filtre}'` : filtre === 'ecarts' ? 'operation_id IS NOT NULL AND NOT ecart_accepte' : 'TRUE'}
     ORDER BY date_op DESC, id DESC`, [idsComptes, moisFiltre]);
   const { rows: moisDispo } = await pool.query(`SELECT DISTINCT to_char(date_op, 'YYYY-MM') AS m FROM lignes WHERE compte_id = ANY($1) ORDER BY m DESC`, [idsComptes]);
   const nomsEntites = Object.fromEntries((await refs()).entites.map((e) => [e.id, e.nom]));

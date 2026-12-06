@@ -81,6 +81,12 @@ async function rapprocher() {
     }
   }
 
+  // 0) Rémunération (virement « REMUNERATION ») : fournisseur « Rémunération » (rien à faire) → écriture automatique de salaire.
+  await pool.query(`UPDATE lignes SET fournisseur_id = (SELECT id FROM fournisseurs WHERE cle = 'remuneration' LIMIT 1)
+    WHERE libelle ~* 'REMUNERATION' AND montant < 0 AND operation_id IS NULL
+      AND (fournisseur_id IS NULL OR fournisseur_id IN (SELECT id FROM fournisseurs WHERE cle ~ 'remuneration' AND COALESCE(mode, '') <> 'rien'))
+      AND EXISTS (SELECT 1 FROM fournisseurs WHERE cle = 'remuneration')`);
+
   // 1 ter) Sur le relevé AMEX, « PRÉLÈVEMENT AUTOMATIQUE ENREGISTRÉ - MERCI » est le règlement de la carte par le compte
   // courant (l'autre face du prélèvement AMEX) : ni recette ni dépense, hors rapprochement.
   await pool.query(`UPDATE lignes l SET ignoree = TRUE FROM comptes c WHERE c.id = l.compte_id AND c.banque = 'AMEX'

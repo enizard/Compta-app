@@ -69,6 +69,7 @@
   Statut :
   <a class="<%= filtre === 'a_faire' ? 'actif' : '' %>" href="<%= u({ filtre: 'a_faire' }) %>">À rapprocher</a> ·
   <a class="<%= filtre === 'rapproche' ? 'actif' : '' %>" href="<%= u({ filtre: 'rapproche' }) %>">Rapproché</a> ·
+  <a class="<%= filtre === 'remuneration' ? 'actif' : '' %>" href="<%= u({ filtre: 'remuneration' }) %>" title="Virements de rémunération (salaires, dirigeant)">Rémunérations</a> ·
   <a class="<%= filtre === 'revenu' ? 'actif' : '' %>" href="<%= u({ filtre: 'revenu' }) %>" title="Virements reçus, enregistrés en recettes de la société">Revenus</a> ·
   <a class="<%= filtre === 'session' ? 'actif' : '' %>" href="<%= u({ filtre: 'session' }) %>" title="Fournisseurs dont les factures se récupèrent en une fois sur leur site">Session annuelle</a> ·
   <a class="<%= filtre === 'rien' ? 'actif' : '' %>" href="<%= u({ filtre: 'rien' }) %>" title="Fournisseurs sans facture à récupérer (URSSAF, impôts, salaires…)">Rien à faire</a> ·
@@ -156,7 +157,7 @@
           · <form method="post" action="/lignes/<%= l.id %>/ignorer" class="inline"><button class="link">ignorer</button></form>
         <% } %>
       </td>
-      <td class="statut-<%= l.statut %>"><%= { rapproche: '✓ Rapproché', non_necessaire: 'Rapprochement non nécessaire', session: 'Session annuelle', rien: 'Rien à faire', revenu: 'Revenu', reglement_carte: 'Règlement de la carte', a_rapprocher: 'À rapprocher' }[l.statut] %></td>
+      <td class="statut-<%= l.statut %>"><%= { rapproche: '✓ Rapproché', non_necessaire: 'Rapprochement non nécessaire', session: 'Session annuelle', rien: 'Rien à faire', revenu: 'Revenu', remuneration: 'Rémunération', reglement_carte: 'Règlement de la carte', a_rapprocher: 'À rapprocher' }[l.statut] %></td>
     </tr>
   <% }) %>
   <% if (!lignes.length) { %><tr><td colspan="<%= compte.tous ? 8 : 7 %>" class="muted center"><%= filtre === 'a_faire' ? 'Tout est rapproché 🎉' : 'Aucune ligne.' %></td></tr><% } %>

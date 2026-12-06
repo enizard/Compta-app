@@ -206,6 +206,7 @@ async function encaissementsAuto() {
       COALESCE(f.nom, CASE WHEN l.libelle ~* 'stripe' THEN 'Stripe' ELSE initcap(left(regexp_replace(l.libelle, '^(VIR(EMENT)?( INST)?|REM CHQ) ', '', 'i'), 40)) END) AS fnom
     FROM lignes l JOIN comptes c ON c.id = l.compte_id JOIN entites e ON e.id = c.entite_id LEFT JOIN fournisseurs f ON f.id = l.fournisseur_id
     WHERE l.montant > 0 AND l.operation_id IS NULL AND l.total_carte IS NULL AND NOT l.ignoree AND l.note_frais_id IS NULL AND NOT l.intergroup
+      AND NOT hors_exercice(l.compte_id, l.date_op)
       AND (f.encaissement_auto OR (f.id IS NULL AND l.libelle ~* 'stripe')
         OR ($1 AND c.nature = 'compte' AND l.libelle !~* '(RMBT|REMB|ANNUL|AVOIR|ASSURANCE VIE|RETOUR|REJET)'
           AND NOT EXISTS (SELECT 1 FROM operations x WHERE x.fournisseur_id = l.fournisseur_id AND x.type = 'depense')))`, [tous]);
@@ -228,7 +229,8 @@ async function ecrituresSansFacture() {
   const { rows } = await pool.query(`
     SELECT l.id, l.date_op, l.libelle, l.montant, c.entite_id, c.nature, c.banque, f.id AS fid, f.nom AS fnom, f.cle, (f.mode = 'rien' OR f.ecriture_auto) AS rien
     FROM lignes l JOIN comptes c ON c.id = l.compte_id JOIN fournisseurs f ON f.id = l.fournisseur_id
-    WHERE (f.mode = 'rien' OR f.ecriture_auto OR f.recup_annuelle) AND l.operation_id IS NULL AND l.total_carte IS NULL AND NOT l.ignoree AND l.note_frais_id IS NULL AND NOT l.intergroup AND c.entite_id IS NOT NULL`);
+    WHERE (f.mode = 'rien' OR f.ecriture_auto OR f.recup_annuelle) AND l.operation_id IS NULL AND l.total_carte IS NULL AND NOT l.ignoree AND l.note_frais_id IS NULL AND NOT l.intergroup AND c.entite_id IS NOT NULL
+      AND NOT hors_exercice(l.compte_id, l.date_op)`);
   let n = 0;
   for (const l of rows) {
     // Rien à faire (URSSAF, impôts, salaires…) : catégorie habituelle du fournisseur, sinon celle de l'organisme.

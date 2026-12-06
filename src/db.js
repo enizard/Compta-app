@@ -336,6 +336,12 @@ async function init() {
     SELECT e.id, p.p, e.nom = 'Memmi' FROM entites e CROSS JOIN unnest($1::text[]) AS p(p)
     ON CONFLICT DO NOTHING`, [['CB Banque Pop', 'Virement Banque Pop', 'Virement BNP']]);
   // Memmi a une carte AMEX, pas de compte ni de carte CIC (une seule fois : réglable ensuite dans Administration).
+  // Début de l'analyse par société : les lignes de relevé antérieures sont hors exercice (ni à rapprocher, ni écritures auto).
+  await pool.query('ALTER TABLE entites ADD COLUMN IF NOT EXISTS debut_analyse DATE');
+  await pool.query(`UPDATE entites SET debut_analyse = CASE nom WHEN 'Simple and New' THEN DATE '2025-10-01' ELSE DATE '2026-01-01' END
+    WHERE nom IN ('Simple and New', 'LMF', 'BMG', 'SCI E NIZARD') AND debut_analyse IS NULL`);
+  await pool.query(`CREATE OR REPLACE FUNCTION hors_exercice(cpt INT, d DATE) RETURNS BOOLEAN LANGUAGE sql STABLE AS
+    $$ SELECT COALESCE((SELECT d < e.debut_analyse FROM comptes c JOIN entites e ON e.id = c.entite_id WHERE c.id = cpt), FALSE) $$`);
   if (!(await pool.query("SELECT 1 FROM app_config WHERE cle='moyens_memmi_1'")).rows[0]) {
     await pool.query(`UPDATE moyens_entite m SET actif = (m.paiement IN ('AMEX', 'Avance CC', 'Autre'))
       FROM entites e WHERE e.id=m.entite_id AND e.nom='Memmi'`);

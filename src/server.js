@@ -914,7 +914,7 @@ async function listeComptes() {
   const { rows } = await pool.query(`
     SELECT c.*, e.nom AS entite,
       COUNT(l.id) FILTER (WHERE l.operation_id IS NULL AND l.releve_carte_id IS NULL AND NOT l.ignoree AND l.note_frais_id IS NULL AND NOT l.intergroup
-        AND COALESCE(f.mode, '') NOT IN ('session', 'rien') AND l.libelle !~* 'REMUNERATION')::int AS a_rapprocher
+        AND COALESCE(f.mode, '') NOT IN ('session', 'rien') AND l.libelle !~* 'REMUNERATION' AND NOT hors_exercice(l.compte_id, l.date_op))::int AS a_rapprocher
     FROM comptes c LEFT JOIN entites e ON e.id = c.entite_id LEFT JOIN lignes l ON l.compte_id = c.id
     LEFT JOIN fournisseurs f ON f.id = l.fournisseur_id
     GROUP BY c.id, e.nom ORDER BY e.nom NULLS LAST, c.banque, c.nature`);
@@ -1826,13 +1826,13 @@ app.get('/rapprochement', requireAuth, async (req, res) => {
       LEFT JOIN releves r ON r.id = l.releve_carte_id
       LEFT JOIN notes_frais nfl ON nfl.id = l.note_frais_id
       LEFT JOIN fournisseurs f ON f.id = l.fournisseur_id
-      WHERE l.compte_id = ANY($1) AND ($2 = '' OR to_char(l.date_op, 'YYYY-MM') = $2)
+      WHERE l.compte_id = ANY($1) AND ($2 = '' OR to_char(l.date_op, 'YYYY-MM') = $2) AND NOT hors_exercice(l.compte_id, l.date_op)
     ) x
     WHERE ${filtre === 'a_faire' ? "statut = 'a_rapprocher'" : filtre === 'rapproche' ? "statut = 'rapproche'"
       : filtre === 'non_necessaire' ? "statut IN ('non_necessaire', 'reglement_carte')"
       : ['session', 'rien', 'revenu', 'remuneration'].includes(filtre) ? `statut = '${filtre}'` : filtre === 'ecarts' ? 'operation_id IS NOT NULL AND NOT ecart_accepte' : 'TRUE'}
     ORDER BY date_op DESC, id DESC`, [idsComptes, moisFiltre]);
-  const { rows: moisDispo } = await pool.query(`SELECT DISTINCT to_char(date_op, 'YYYY-MM') AS m FROM lignes WHERE compte_id = ANY($1) ORDER BY m DESC`, [idsComptes]);
+  const { rows: moisDispo } = await pool.query(`SELECT DISTINCT to_char(date_op, 'YYYY-MM') AS m FROM lignes WHERE compte_id = ANY($1) AND NOT hors_exercice(compte_id, date_op) ORDER BY m DESC`, [idsComptes]);
   const nomsEntites = Object.fromEntries((await refs()).entites.map((e) => [e.id, e.nom]));
   // Notes de frais pas encore remboursées : proposées pour les virements du même montant (ou libellé « NDF »).
   const { rows: notesOuvertes } = await pool.query(`SELECT n.id, n.beneficiaire, n.montant, n.date FROM notes_frais n

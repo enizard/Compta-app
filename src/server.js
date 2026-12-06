@@ -1016,7 +1016,8 @@ app.get('/depot/:id', requireAuth, async (req, res) => {
     tiers: r.fournisseur || '',
     montant_ttc: r.montant_ttc,
     tva: r.tva,
-    paiement: (await releves.paiementDepuisDocument(r)) || (!vente && !['recu', 'facturette', 'ticket'].includes(r.type_document) ? 'Virement / prélèvement CIC' : ''),
+    // Facture classique : virement par défaut (CIC ; Memmi a plusieurs banques, donc à préciser).
+    paiement: (await releves.paiementDepuisDocument(r)) || (!vente && r.societe_nom !== 'Memmi' && !['recu', 'facturette', 'ticket'].includes(r.type_document) ? 'Virement / prélèvement CIC' : ''),
     carte: r.carte || '',
     notes: r.mentions_manuscrites ? `Manuscrit : ${r.mentions_manuscrites}` : '',
     invites: r.invites || '',
@@ -1234,7 +1235,7 @@ app.get('/operations/new', requireAuth, async (req, res) => {
         type: Number(ligne.montant) < 0 ? 'depense' : 'recette', entite_id: ligne.entite_id,
         categorie_id: cat ? cat.id : null, libelle: ligne.libelle, montant_ttc: Math.abs(Number(ligne.montant)),
         tiers: ligne.fournisseur || '',
-        paiement: ligne.nature === 'carte' ? (ligne.banque === 'AMEX' ? 'AMEX' : 'CB CIC') : 'Virement / prélèvement CIC',
+        paiement: releves.paiementAttendu(ligne),
       };
     }
   }
@@ -1936,7 +1937,7 @@ app.post('/lignes/creer', requireAuth, async (req, res) => {
     const l = rows[0];
     if (!l || !l.entite_id) continue;
     const cat = l.categorie ? (await pool.query('SELECT id FROM categories WHERE nom=$1', [l.categorie])).rows[0] : null;
-    const paiement = l.nature === 'carte' ? (l.banque === 'AMEX' ? 'AMEX' : 'CB CIC') : 'Virement / prélèvement CIC';
+    const paiement = releves.paiementAttendu(l);
     const op = await pool.query(
       `INSERT INTO operations (entite_id, date_op, type, categorie_id, libelle, montant_ttc, tva, paiement, created_by)
        VALUES ($1,$2,$3,$4,$5,$6,0,$7,$8) RETURNING id`,

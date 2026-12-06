@@ -7,7 +7,7 @@ const API_URL = (process.env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com') 
 const MODEL = process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5';
 
 const SOCIETES = { LMF: 'LMF', SAN: 'Simple and New', BMG: 'BMG', SCI: 'SCI E NIZARD', MEMMI: 'Memmi' };
-const PAIEMENTS = ['CB CIC', 'AMEX', 'Avance CC', 'Virement / prélèvement CIC', 'Note de frais', 'Autre'];
+const PAIEMENTS = ['CB CIC', 'AMEX', 'Avance CC', 'Virement / prélèvement CIC', 'CB Banque Pop', 'Virement Banque Pop', 'Virement BNP', 'Note de frais', 'Autre'];
 
 function prompt(categories) {
   return `Cette image (ou page PDF) contient une ou plusieurs factures d'achat ou tickets de caisse, français ou étrangers.
@@ -165,7 +165,7 @@ async function analyser(buffer, mimetype, categories) {
 const PROMPT_CLASSER = `Regarde ce document (première page) et dis de quoi il s'agit. Réponds UNIQUEMENT en JSON :
 {
   "nature": "tickets" | "releve_compte" | "releve_carte" | "note_frais",
-  "banque": "CIC" | "AMEX" | "AUTRE" | null,
+  "banque": "CIC" | "AMEX" | "BNP" | "BPOP" | "AUTRE" | null,
   "societe": "LMF" | "SAN" | "BMG" | "SCI" | "MEMMI" | null,
   "titulaire": string|null,
   "numero": string|null,
@@ -178,7 +178,7 @@ const PROMPT_CLASSER = `Regarde ce document (première page) et dis de quoi il s
 - "releve_compte" : relevé / extrait de compte bancaire (liste de mouvements débit/crédit d'un compte courant).
 - "releve_carte" : relevé des opérations d'une carte de paiement (détail des paiements carte d'un mois, carte CIC à débit différé, ou relevé American Express).
 - "note_frais" : NOTE DE FRAIS (« note de frais », « expense report », « frais à rembourser ») : liste de dépenses avancées par une personne, avec un total à lui rembourser.
-- banque : "AMEX" pour tout relevé American Express (y compris carte American Express distribuée par le CIC) ; "CIC" pour CIC / Crédit Mutuel-CIC.
+- banque : "AMEX" pour tout relevé American Express (y compris carte American Express distribuée par le CIC) ; "CIC" pour CIC / Crédit Mutuel-CIC ; "BNP" pour BNP Paribas ; "BPOP" pour Banque Populaire (BRED, Banque Populaire Rives de Paris…).
 - societe : d'après le titulaire / la raison sociale : "LMF" ; "SAN" = Simple and New ; "BMG" ; "SCI" = SCI E NIZARD ; "MEMMI" = Memmi (MEMMI SAS).
 - numero : les 4 derniers chiffres du numéro de compte ou de carte, sinon null.
 - soldes : relevés de compte uniquement (solde créditeur positif, débiteur négatif).`;

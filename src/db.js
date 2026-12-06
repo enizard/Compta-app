@@ -325,6 +325,10 @@ async function init() {
     SELECT e.id, p.p, NOT (p.p = 'AMEX' AND e.nom <> 'Simple and New')
     FROM entites e CROSS JOIN unnest($1::text[]) AS p(p)
     ON CONFLICT DO NOTHING`, [['CB CIC', 'AMEX', 'Avance CC', 'Virement / prélèvement CIC', 'Autre']]);
+  // Banque Populaire et BNP : seulement Memmi.
+  await pool.query(`INSERT INTO moyens_entite (entite_id, paiement, actif)
+    SELECT e.id, p.p, e.nom = 'Memmi' FROM entites e CROSS JOIN unnest($1::text[]) AS p(p)
+    ON CONFLICT DO NOTHING`, [['CB Banque Pop', 'Virement Banque Pop', 'Virement BNP']]);
   // Memmi a une carte AMEX, pas de compte ni de carte CIC (une seule fois : réglable ensuite dans Administration).
   if (!(await pool.query("SELECT 1 FROM app_config WHERE cle='moyens_memmi_1'")).rows[0]) {
     await pool.query(`UPDATE moyens_entite m SET actif = (m.paiement IN ('AMEX', 'Avance CC', 'Autre'))

@@ -198,7 +198,10 @@ async function attribuerSocietes() {
   // Idem pour le moyen de paiement : carte CIC, AMEX ou compte courant.
   await pool.query(`UPDATE operations o SET paiement = CASE
       WHEN c.nature = 'carte' AND c.banque = 'AMEX' THEN 'AMEX'
+      WHEN c.nature = 'carte' AND c.banque = 'BPOP' THEN 'CB Banque Pop'
       WHEN c.nature = 'carte' THEN 'CB CIC'
+      WHEN c.banque = 'BNP' THEN 'Virement BNP'
+      WHEN c.banque = 'BPOP' THEN 'Virement Banque Pop'
       ELSE 'Virement / prélèvement CIC' END
     FROM lignes l JOIN comptes c ON c.id = l.compte_id
     WHERE l.operation_id = o.id AND o.paiement IS NULL`);
@@ -234,11 +237,13 @@ async function paiementDepuisDocument(r) {
 
 // Moyen de paiement attendu pour une ligne d'un compte donné.
 function paiementAttendu(c) {
-  if (c.nature === 'carte') return c.banque === 'AMEX' ? 'AMEX' : 'CB CIC';
+  const cb = c.banque === 'BPOP' ? 'CB Banque Pop' : 'CB CIC';
+  if (c.nature === 'carte') return c.banque === 'AMEX' ? 'AMEX' : cb;
   // Carte à débit immédiat : le paiement apparaît directement sur le compte (« PAIEMENT CB … »).
-  if (/^PAIEMENT CB\b/i.test(c.libelle || '')) return 'CB CIC';
-  return 'Virement / prélèvement CIC';
+  if (/^PAIEMENT CB\b/i.test(c.libelle || '')) return cb;
+  return c.banque === 'BNP' ? 'Virement BNP' : c.banque === 'BPOP' ? 'Virement Banque Pop' : 'Virement / prélèvement CIC';
 }
+const VIREMENTS = ['Virement / prélèvement CIC', 'Virement Banque Pop', 'Virement BNP'];
 
 // Écarts entre ce qui a été saisi sur l'opération et ce que dit le relevé.
 function ecarts(op, compte, nomsEntites) {
@@ -247,7 +252,7 @@ function ecarts(op, compte, nomsEntites) {
     e.push(`société saisie « ${nomsEntites[op.entite_id] || '?'} », le relevé indique « ${nomsEntites[compte.entite_id] || '?'} »`);
   }
   const attendu = paiementAttendu({ ...compte, libelle: op.ligne_libelle || compte.libelle });
-  const okCompte = compte.nature === 'compte' && ['Virement / prélèvement CIC', 'Autre'].includes(op.paiement);
+  const okCompte = compte.nature === 'compte' && [attendu, 'Autre'].includes(op.paiement) && VIREMENTS.includes(attendu) || (compte.nature === 'compte' && op.paiement === 'Autre');
   if (op.paiement && op.paiement !== attendu && !okCompte) {
     e.push(`paiement saisi « ${op.paiement} », le relevé indique « ${attendu} »`);
   }
@@ -268,7 +273,7 @@ async function candidats(l, jours, strict = true) {
       // (sauf carte à débit immédiat : « PAIEMENT CB … » directement sur le compte).
       filtre += /^PAIEMENT CB\b/i.test(l.libelle || '')
         ? "AND (o.paiement IS NULL OR o.paiement NOT IN ('AMEX','Avance CC','Note de frais')) AND o.note_frais_id IS NULL"
-        : "AND (o.paiement IS NULL OR o.paiement NOT IN ('CB CIC','AMEX','Avance CC','Note de frais')) AND o.note_frais_id IS NULL";
+        : "AND (o.paiement IS NULL OR o.paiement NOT IN ('CB CIC','CB Banque Pop','AMEX','Avance CC','Note de frais')) AND o.note_frais_id IS NULL";
     }
   }
   const { rows } = await pool.query(`

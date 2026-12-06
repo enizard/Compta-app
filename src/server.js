@@ -2406,6 +2406,9 @@ setTimeout(async () => {
         reglement='Partiellement réglé', reglement_saisi=TRUE WHERE id IN (1420, 1396)`);
       await pool.query("INSERT INTO app_config (cle, valeur) VALUES ('complements_1', '1') ON CONFLICT DO NOTHING");
     }
+    // L2029 : virement de trésorerie entre BMG et LMF (indiqué le 06/12/2026).
+    await pool.query(`UPDATE lignes SET intergroup=TRUE, intergroup_entite_id=(SELECT id FROM entites WHERE nom='LMF')
+      WHERE id=2029 AND intergroup_entite_id IS NULL AND operation_id IS NULL`);
     // Lignes dont le justificatif a été demandé à Léon par email le 06/12/2026.
     await pool.query("UPDATE lignes SET tag='Email à Léon' WHERE id IN (2503, 2491, 2490, 2473, 2481, 2488) AND tag IS NULL AND operation_id IS NULL");
     // Revenus : virements reçus enregistrés automatiquement en recettes (réglage provisoire, voulu le 06/12/2026).
@@ -2869,14 +2872,15 @@ app.get('/intergroup', requireAdmin, async (req, res) => {
     debiteur: Number(l.montant) < 0 ? MEMMI : l.entite_id, creancier: Number(l.montant) < 0 ? l.entite_id : MEMMI, montant: Math.abs(Number(l.montant)),
     href: `/rapprochement?compte=${l.compte_id}`, ref: 'relevé' });
   // 3. Virements entre comptes du groupe (libellé citant une autre société), sans opération rattachée.
-  const { rows: virs } = await pool.query(`SELECT l.id, l.date_op, l.libelle, l.montant, c.entite_id, c.banque, c.numero, c.id AS compte_id
+  const { rows: virs } = await pool.query(`SELECT l.id, l.date_op, l.libelle, l.montant, l.intergroup_entite_id, c.entite_id, c.banque, c.numero, c.id AS compte_id
     FROM lignes l JOIN comptes c ON c.id = l.compte_id WHERE c.entite_id IS NOT NULL AND l.operation_id IS NULL AND l.note_frais_id IS NULL
       AND l.total_carte IS NULL AND l.hors_destination IS NULL ORDER BY l.date_op`);
   const virements = [];
   for (const l of virs) {
-    const m = MOTIFS_ENTITES.find(([re, n]) => re.test(l.libelle) && parNom[n] && parNom[n] !== l.entite_id);
+    const m = l.intergroup_entite_id ? [null, nom(l.intergroup_entite_id)]
+      : MOTIFS_ENTITES.find(([re, n]) => re.test(l.libelle) && parNom[n] && parNom[n] !== l.entite_id);
     if (!m) continue;
-    const autre = parNom[m[1]], montant = Math.abs(Number(l.montant));
+    const autre = l.intergroup_entite_id || parNom[m[1]], montant = Math.abs(Number(l.montant));
     // Sortie du compte de X vers Y : Y doit à X. Entrée sur le compte de X venant de Y : X doit à Y.
     const [debiteur, creancier] = Number(l.montant) < 0 ? [autre, l.entite_id] : [l.entite_id, autre];
     virements.push({ date: l.date_op, nature: 'Virement entre sociétés', texte: `${l.libelle} (${l.banque} …${l.numero || '?'})`,

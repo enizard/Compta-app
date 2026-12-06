@@ -235,7 +235,8 @@ async function init() {
     ALTER TABLE operations ADD COLUMN IF NOT EXISTS montant_devise NUMERIC(12,2); -- total du document dans sa devise       -- ticket en langue étrangère : traduction française ('' = déjà en français)
     ALTER TABLE operations ADD COLUMN IF NOT EXISTS justif_orig_type TEXT; -- type du fichier d'origine quand le justificatif a été converti en PDF
     ALTER TABLE lignes ADD COLUMN IF NOT EXISTS hors_destination TEXT;
-    ALTER TABLE lignes ADD COLUMN IF NOT EXISTS tag TEXT; -- étiquette de suivi (ex. « Email à Léon »)
+    ALTER TABLE lignes ADD COLUMN IF NOT EXISTS tag TEXT;
+    ALTER TABLE lignes ADD COLUMN IF NOT EXISTS intergroup_entite_id INTEGER; -- autre société d'un virement intergroup indiqué à la main -- étiquette de suivi (ex. « Email à Léon »)
     ALTER TABLE lignes ADD COLUMN IF NOT EXISTS intergroup BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE lignes ADD COLUMN IF NOT EXISTS intergroup_refuse BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE operations ADD COLUMN IF NOT EXISTS compense_avec INTEGER REFERENCES operations(id) ON DELETE SET NULL;

@@ -167,6 +167,18 @@ async function parNumeroFacture() {
 // courant devient une recette de sa société, sans rapprochement — sauf remboursements, annulations, rachats d'assurance vie
 // et crédits venant d'un fournisseur (remboursement d'achat).
 async function encaissementsAuto() {
+  // D'abord : un virement reçu qui correspond à une facture de vente saisie (même société, même montant, facture émise
+  // dans les 6 mois avant, pas encore rapprochée) la règle — pas de recette en double.
+  await pool.query(`
+    UPDATE lignes l SET operation_id = m.op FROM (
+      SELECT DISTINCT ON (l.id) l.id AS ligne, o.id AS op
+      FROM lignes l JOIN comptes c ON c.id = l.compte_id
+      JOIN operations o ON o.entite_id = c.entite_id AND o.type = 'recette' AND COALESCE(o.notes, '') NOT LIKE 'Encaissement automatique%'
+        AND ABS(o.montant_ttc - l.montant) < 0.01 AND o.date_op BETWEEN l.date_op - 180 AND l.date_op + 5
+        AND NOT EXISTS (SELECT 1 FROM lignes x WHERE x.operation_id = o.id)
+      WHERE l.montant > 0 AND l.operation_id IS NULL AND NOT l.ignoree AND NOT l.intergroup AND l.note_frais_id IS NULL
+      ORDER BY l.id, (o.numero_facture IS NOT NULL AND position(upper(o.numero_facture) IN upper(l.libelle)) > 0) DESC, l.date_op - o.date_op
+    ) m WHERE l.id = m.ligne AND l.operation_id IS NULL AND NOT EXISTS (SELECT 1 FROM lignes x WHERE x.operation_id = m.op)`);
   const { rows: cfg } = await pool.query("SELECT 1 FROM app_config WHERE cle='revenus_auto' AND valeur='1'");
   const tous = !!cfg[0];
   const { rows } = await pool.query(`

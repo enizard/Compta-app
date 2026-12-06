@@ -2407,9 +2407,6 @@ setTimeout(async () => {
         reglement='Partiellement réglé', reglement_saisi=TRUE WHERE id IN (1420, 1396)`);
       await pool.query("INSERT INTO app_config (cle, valeur) VALUES ('complements_1', '1') ON CONFLICT DO NOTHING");
     }
-    // L2029 : virement de trésorerie entre BMG et LMF (indiqué le 06/12/2026).
-    await pool.query(`UPDATE lignes SET intergroup=TRUE, intergroup_entite_id=(SELECT id FROM entites WHERE nom='LMF')
-      WHERE id=2029 AND intergroup_entite_id IS NULL AND operation_id IS NULL`);
     // Lignes dont le justificatif a été demandé à Léon par email le 06/12/2026.
     await pool.query("UPDATE lignes SET tag='Email à Léon' WHERE id IN (2503, 2491, 2490, 2473, 2481, 2488) AND tag IS NULL AND operation_id IS NULL");
     // Revenus : virements reçus enregistrés automatiquement en recettes (réglage provisoire, voulu le 06/12/2026).

@@ -2403,6 +2403,8 @@ setTimeout(async () => {
         reglement='Partiellement réglé', reglement_saisi=TRUE WHERE id IN (1420, 1396)`);
       await pool.query("INSERT INTO app_config (cle, valeur) VALUES ('complements_1', '1') ON CONFLICT DO NOTHING");
     }
+    // Revenus : virements reçus enregistrés automatiquement en recettes (réglage provisoire, voulu le 06/12/2026).
+    await pool.query("INSERT INTO app_config (cle, valeur) VALUES ('revenus_auto', '1') ON CONFLICT DO NOTHING");
     // 1310 : ticket effacé, retrouvé sur la carte CIC SaN (La Toque d'Or, Romainville, 10/06/2026, 12,90 €) ; infos écrites sur le ticket.
     if (!(await pool.query("SELECT 1 FROM app_config WHERE cle='ticket_1310'")).rows[0]) {
       const { rows: l } = await pool.query(`SELECT l.id FROM lignes l JOIN comptes c ON c.id=l.compte_id WHERE l.date_op='2026-06-10'

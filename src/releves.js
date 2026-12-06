@@ -158,19 +158,29 @@ async function parNumeroFacture() {
 }
 
 // Encaissements automatiques (virements Stripe…) : chaque crédit du relevé devient une recette « Ventes / honoraires ».
+// Réglage provisoire « revenus_auto » : tant qu'on ne facture pas depuis le logiciel, tout virement reçu sur un compte
+// courant devient une recette de sa société, sans rapprochement — sauf remboursements, annulations, rachats d'assurance vie
+// et crédits venant d'un fournisseur (remboursement d'achat).
 async function encaissementsAuto() {
+  const { rows: cfg } = await pool.query("SELECT 1 FROM app_config WHERE cle='revenus_auto' AND valeur='1'");
+  const tous = !!cfg[0];
   const { rows } = await pool.query(`
-    SELECT l.id, l.date_op, l.libelle, l.montant, c.entite_id, c.nature, c.banque, f.id AS fid, COALESCE(f.nom, 'Stripe') AS fnom
-    FROM lignes l JOIN comptes c ON c.id = l.compte_id LEFT JOIN fournisseurs f ON f.id = l.fournisseur_id
-    WHERE l.montant > 0 AND l.operation_id IS NULL AND l.total_carte IS NULL AND NOT l.ignoree AND l.note_frais_id IS NULL AND NOT l.intergroup AND c.entite_id IS NOT NULL
-      AND (f.encaissement_auto OR (f.id IS NULL AND l.libelle ~* 'stripe'))`);
+    SELECT l.id, l.date_op, l.libelle, l.montant, c.entite_id, c.nature, c.banque, e.nom AS entite, f.id AS fid,
+      COALESCE(f.nom, CASE WHEN l.libelle ~* 'stripe' THEN 'Stripe' ELSE initcap(left(regexp_replace(l.libelle, '^(VIR(EMENT)?( INST)?|REM CHQ) ', '', 'i'), 40)) END) AS fnom
+    FROM lignes l JOIN comptes c ON c.id = l.compte_id JOIN entites e ON e.id = c.entite_id LEFT JOIN fournisseurs f ON f.id = l.fournisseur_id
+    WHERE l.montant > 0 AND l.operation_id IS NULL AND l.total_carte IS NULL AND NOT l.ignoree AND l.note_frais_id IS NULL AND NOT l.intergroup
+      AND (f.encaissement_auto OR (f.id IS NULL AND l.libelle ~* 'stripe')
+        OR ($1 AND c.nature = 'compte' AND l.libelle !~* '(RMBT|REMB|ANNUL|AVOIR|ASSURANCE VIE|RETOUR|REJET)'
+          AND NOT EXISTS (SELECT 1 FROM operations x WHERE x.fournisseur_id = l.fournisseur_id AND x.type = 'depense')))`, [tous]);
   const { rows: cat } = await pool.query("SELECT id FROM categories WHERE nom = 'Ventes / honoraires'");
+  const { rows: loyer } = await pool.query("SELECT id FROM categories WHERE nom = 'Loyers perçus'");
   for (const l of rows) {
+    if (l.entite === 'SCI E NIZARD' && loyer[0]) l.cat = loyer[0].id;
     const { rows: ins } = await pool.query(
       `INSERT INTO operations (entite_id, date_op, type, categorie_id, libelle, tiers, montant_ttc, tva, notes, paiement,
          reglement, date_paiement, fournisseur_id)
        VALUES ($1,$2,'recette',$3,$4,$5,$6,0,'Encaissement automatique (virement reçu)',$7,'Réglé',$2,$8) RETURNING id`,
-      [l.entite_id, l.date_op, cat[0] ? cat[0].id : null, l.libelle, l.fnom, Number(l.montant), paiementAttendu(l), l.fid]);
+      [l.entite_id, l.date_op, l.cat || (cat[0] ? cat[0].id : null), l.libelle, l.fnom, Number(l.montant), paiementAttendu(l), l.fid]);
     await pool.query('UPDATE lignes SET operation_id=$1 WHERE id=$2 AND operation_id IS NULL', [ins[0].id, l.id]);
   }
   return rows.length;

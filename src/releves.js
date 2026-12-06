@@ -179,6 +179,20 @@ async function encaissementsAuto() {
       WHERE l.montant > 0 AND l.operation_id IS NULL AND NOT l.ignoree AND NOT l.intergroup AND l.note_frais_id IS NULL
       ORDER BY l.id, (o.numero_facture IS NOT NULL AND position(upper(o.numero_facture) IN upper(l.libelle)) > 0) DESC, l.date_op - o.date_op
     ) m WHERE l.id = m.ligne AND l.operation_id IS NULL AND NOT EXISTS (SELECT 1 FROM lignes x WHERE x.operation_id = m.op)`);
+  // Facture de vente saisie après coup : elle remplace la recette automatique créée pour son virement.
+  const { rows: rempl } = await pool.query(`
+    SELECT DISTINCT ON (a.id) l.id AS ligne, a.id AS auto, o.id AS op
+    FROM lignes l JOIN operations a ON a.id = l.operation_id AND a.notes LIKE 'Encaissement automatique%' AND a.justif_data IS NULL
+    JOIN comptes c ON c.id = l.compte_id
+    JOIN operations o ON o.entite_id = c.entite_id AND o.type = 'recette' AND COALESCE(o.notes, '') NOT LIKE 'Encaissement automatique%'
+      AND ABS(o.montant_ttc - l.montant) < 0.01 AND o.date_op BETWEEN l.date_op - 180 AND l.date_op + 5
+      AND NOT EXISTS (SELECT 1 FROM lignes x WHERE x.operation_id = o.id)
+    ORDER BY a.id, l.date_op - o.date_op`);
+  for (const r of rempl) {
+    await pool.query('UPDATE lignes SET operation_id=$1 WHERE id=$2', [r.op, r.ligne]);
+    await pool.query("DELETE FROM operations WHERE id=$1 AND notes LIKE 'Encaissement automatique%'", [r.auto]);
+    await pool.query("UPDATE operations o SET reglement='Réglé', date_paiement=COALESCE(o.date_paiement, l.date_op) FROM lignes l WHERE l.id=$1 AND o.id=$2", [r.ligne, r.op]);
+  }
   const { rows: cfg } = await pool.query("SELECT 1 FROM app_config WHERE cle='revenus_auto' AND valeur='1'");
   const tous = !!cfg[0];
   const { rows } = await pool.query(`

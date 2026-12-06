@@ -2830,6 +2830,45 @@ app.get('/resultat', requireAdmin, async (req, res) => {
     nonRappro: Object.fromEntries(nr.map((x) => [x.entite_id || 0, { entrees: Number(x.entrees || 0), sorties: Number(x.sorties || 0) }])) });
 });
 
+// Détail d'un montant du compte de résultat : opérations (ou dotations) d'une catégorie, d'une société, d'un exercice.
+app.get('/resultat/detail', requireAdmin, async (req, res) => {
+  const { rows: entites } = await pool.query('SELECT id, nom, debut_exercice FROM entites ORDER BY nom');
+  const annee = Number(req.query.annee) || new Date().getFullYear();
+  const type = req.query.type === 'recette' ? 'recette' : 'depense';
+  const categorie = req.query.categorie || '';
+  const entite = req.query.entite === undefined || req.query.entite === '' ? null : Number(req.query.entite);
+  const periodes = entites.map((e) => ({ id: e.id, ...periodeExercice(e.debut_exercice, annee) }));
+  periodes.push({ id: 0, ...periodeExercice(1, annee) });
+  const choisies = periodes.filter((p) => entite === null || p.id === entite);
+  const P = [choisies.map((p) => p.id), choisies.map((p) => p.debut), choisies.map((p) => p.fin)];
+  const nomEnt = (id) => (entites.find((e) => e.id === id) || {}).nom || 'Société inconnue';
+  let lignes = [];
+  if (categorie !== 'Dotations aux amortissements') {
+    const { rows } = await pool.query(`WITH p AS (SELECT * FROM unnest($1::int[], $2::date[], $3::date[]) AS t(id, debut, fin))
+      SELECT o.id, o.date_op, o.tiers, o.libelle, o.numero_facture, o.entite_id, o.montant_ttc - COALESCE(o.tva, 0) AS ht, o.montant_ttc,
+        COALESCE(c.nom, 'Non classé') AS categorie
+      FROM operations o LEFT JOIN categories c ON c.id = o.categorie_id
+        JOIN p ON p.id = COALESCE(o.entite_id, 0) AND o.date_op BETWEEN p.debut AND p.fin
+      WHERE NOT o.perso AND NOT o.investissement AND o.type = $4 AND ($5 = '' OR COALESCE(c.nom, 'Non classé') = $5)
+      ORDER BY o.date_op, o.id`, [...P, type, categorie]);
+    lignes = rows.map((o) => ({ ...o, ht: Number(o.ht), societe: nomEnt(o.entite_id || 0), href: `/operations/${o.id}/edit` }));
+  }
+  if (type === 'depense' && (!categorie || categorie === 'Dotations aux amortissements')) {
+    const { rows: inv } = await pool.query(INVEST_SELECT);
+    for (const o of inv) {
+      const a = amortissement(o);
+      const p = choisies.find((x) => x.id === (o.entite_id || 0));
+      if (!a.ans || !p) continue;
+      const d = a.part(new Date(p.debut), new Date(new Date(p.fin).getTime() + JOUR));
+      if (d > 0.005) lignes.push({ id: o.id, date_op: new Date(p.fin), tiers: o.tiers, libelle: `Dotation aux amortissements — ${o.libelle || ''}`,
+        entite_id: o.entite_id, ht: d, montant_ttc: null, categorie: 'Dotations aux amortissements', societe: nomEnt(o.entite_id || 0), href: `/operations/${o.id}/edit` });
+    }
+  }
+  const total = lignes.reduce((s, l) => s + l.ht, 0);
+  const titre = `${type === 'recette' ? 'Revenus' : 'Coûts'}${categorie ? ' — ' + categorie : ''} — ${entite === null ? 'toutes sociétés' : nomEnt(entite)} — exercice clos en ${annee}`;
+  res.render('resultat_detail', { titre, lignes, total, annee });
+});
+
 // ---------- intergroup : trésorerie d'une société à l'autre (toutes années) ----------
 // Chaque mouvement donne « débiteur doit montant à créancier » ; le solde net par paire dit qui doit combien à qui.
 const { MOTIFS_ENTITES } = require('./intergroup');

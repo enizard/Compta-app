@@ -1,0 +1,16 @@
+<%- include('partials/header') %>
+<div class="head"><h1>Détail</h1><a href="/resultat?annee=<%= annee %>">← Compte de résultat</a></div>
+<p><strong><%= titre %></strong></p>
+<table>
+  <thead><tr><th>N°</th><th>Date</th><th>Société</th><th>Catégorie</th><th>Tiers</th><th>Libellé</th><th class="r">HT</th></tr></thead>
+  <tbody>
+  <% lignes.forEach(l => { %>
+    <tr><td><a href="<%= l.href %>"><%= l.id %></a></td><td class="nowrap"><%= new Date(l.date_op).toLocaleDateString('fr-FR') %></td><td><%= l.societe %></td>
+      <td><%= l.categorie %></td><td><%= l.tiers || '' %></td><td><%= l.libelle || '' %><% if (l.numero_facture) { %> <small class="muted">(<%= l.numero_facture %>)</small><% } %></td>
+      <td class="r"><%= fmt(l.ht) %></td></tr>
+  <% }) %>
+  <% if (!lignes.length) { %><tr><td colspan="7" class="muted center">Aucune opération.</td></tr><% } %>
+  </tbody>
+  <tfoot><tr><td colspan="6"><strong>Total (<%= lignes.length %>)</strong></td><td class="r"><strong><%= fmt(total) %></strong></td></tr></tfoot>
+</table>
+<%- include('partials/footer') %>

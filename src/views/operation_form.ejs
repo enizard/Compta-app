@@ -162,7 +162,8 @@
       <input type="file" name="justificatif" accept=".pdf,image/*">
       <% if (op.justif_nom) { %>
         <small>Actuel : <a href="/operations/<%= op.id %>/justificatif" target="_blank"><%= op.justif_nom %></a>
-        — <label class="inline"><input type="checkbox" name="suppr_justif" value="1"> supprimer</label></small>
+        — <label class="inline"><input type="checkbox" name="suppr_justif" value="1"> supprimer</label>
+        — <button form="pivoter" style="background:none;border:0;padding:0;color:inherit;text-decoration:underline;cursor:pointer;font:inherit" title="Fichier à l'envers : le retourner (et le relire)">↻ retourner</button></small>
       <% } %>
     </label>
     <% } %>
@@ -386,4 +387,5 @@
     </div>
   </div>
 <% } %>
+<% if (op.id && op.justif_nom) { %><form id="pivoter" method="post" action="/operations/<%= op.id %>/pivoter" hidden><input type="hidden" name="angle" value="180"></form><% } %>
 <%- include('partials/footer') %>

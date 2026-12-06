@@ -11,7 +11,7 @@ const REGLEMENTS = ['Réglé', 'Partiellement réglé', 'Non réglé'];
 const { analyser, classer, extraireLignes, decouperPdf, extrairePages, regrouperPages, PAIEMENTS, lireNoteFrais, excelEnTexte, EXCEL } = require('./analyse');
 const releves = require('./releves');
 const { tamponner } = require('./tampon');
-const { PDFDocument } = require('pdf-lib');
+const { PDFDocument, degrees } = require('pdf-lib');
 const sharp = require('sharp');
 const { conformite, estRepas, SQL_A_COMPLETER } = require('./conformite');
 const fournisseurs = require('./fournisseurs');
@@ -1408,6 +1408,28 @@ app.post('/operations', requireAuth, upload.single('justificatif'), async (req, 
     return res.redirect(await prochainDepot(depotId));
   }
   res.redirect(req.body.encore ? `/operations/new?entite=${v[0]}` : '/operations');
+});
+
+// Justificatif à l'envers : tourné d'un demi-tour (ou d'un quart), puis relu (langue, traduction) et retamponné.
+app.post('/operations/:id/pivoter', requireAuth, async (req, res) => {
+  const angle = [90, 180, 270].includes(Number((req.body || {}).angle)) ? Number(req.body.angle) : 180;
+  const { rows } = await pool.query(`SELECT COALESCE(justif_orig, justif_data) AS doc,
+      COALESCE(CASE WHEN justif_orig IS NOT NULL THEN justif_orig_type END, justif_type) AS type FROM operations WHERE id=$1`, [req.params.id]);
+  const o = rows[0];
+  if (!o || !o.doc) return res.redirect(`/operations/${req.params.id}/edit`);
+  let doc;
+  if (/pdf/.test(o.type)) {
+    const pdf = await PDFDocument.load(o.doc, { ignoreEncryption: true });
+    pdf.getPages().forEach((p) => p.setRotation(degrees((p.getRotation().angle + angle) % 360)));
+    doc = Buffer.from(await pdf.save());
+  } else {
+    doc = await sharp(o.doc).rotate().rotate(angle).toBuffer();
+  }
+  await pool.query(`UPDATE operations SET justif_data=$2, justif_orig=NULL, justif_type=$3, justif_orig_type=NULL, traduction=NULL WHERE id=$1`,
+    [req.params.id, doc, o.type]);
+  await tamponner(req.params.id, libPaiement, { attendre: true });
+  flash(req, 'Justificatif retourné.');
+  res.redirect(`/operations/${req.params.id}/edit`);
 });
 
 app.post('/operations/:id/recu/retirer', requireAuth, async (req, res) => {

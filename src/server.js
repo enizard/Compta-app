@@ -912,8 +912,10 @@ app.get('/lots/etat.json', requireAuth, async (req, res) => {
 async function listeComptes() {
   const { rows } = await pool.query(`
     SELECT c.*, e.nom AS entite,
-      COUNT(l.id) FILTER (WHERE l.operation_id IS NULL AND l.releve_carte_id IS NULL AND NOT l.ignoree AND l.note_frais_id IS NULL AND NOT l.intergroup)::int AS a_rapprocher
+      COUNT(l.id) FILTER (WHERE l.operation_id IS NULL AND l.releve_carte_id IS NULL AND NOT l.ignoree AND l.note_frais_id IS NULL AND NOT l.intergroup
+        AND COALESCE(f.mode, '') NOT IN ('session', 'rien'))::int AS a_rapprocher
     FROM comptes c LEFT JOIN entites e ON e.id = c.entite_id LEFT JOIN lignes l ON l.compte_id = c.id
+    LEFT JOIN fournisseurs f ON f.id = l.fournisseur_id
     GROUP BY c.id, e.nom ORDER BY e.nom NULLS LAST, c.banque, c.nature`);
   return rows.map((c) => ({ ...c, libelle: nomCompte(c) }));
 }
@@ -1773,7 +1775,7 @@ app.get('/rapprochement', requireAuth, async (req, res) => {
   const idsComptes = tous ? visibles.map((c) => c.id) : [compte.id];
   const parId = Object.fromEntries(comptes.map((c) => [c.id, c]));
   // Filtre de statut : à rapprocher (par défaut), rapproché, rapprochement non nécessaire, toutes, incohérences.
-  const filtre = ['tout', 'ecarts', 'rapproche', 'non_necessaire'].includes(req.query.filtre) ? req.query.filtre : 'a_faire';
+  const filtre = ['tout', 'ecarts', 'rapproche', 'non_necessaire', 'session', 'rien'].includes(req.query.filtre) ? req.query.filtre : 'a_faire';
   const moisFiltre = /^\d{4}-\d{2}$/.test(req.query.mois || '') ? req.query.mois : '';
   // Statut d'une ligne : non nécessaire = ignorée, ou couverte par une écriture automatique sans justificatif
   // (rien à faire, session annuelle, encaissement automatique) ; rapproché = opération ou relevé de carte ; sinon à rapprocher.
@@ -1784,18 +1786,22 @@ app.get('/rapprochement', requireAuth, async (req, res) => {
         nfl.beneficiaire AS ndf_benef, nfl.montant AS ndf_montant,
         r.periode_debut AS rc_debut, r.periode_fin AS rc_fin,
         (SELECT COUNT(*) FROM lignes x WHERE x.releve_id = r.id)::int AS rc_nb,
-        CASE WHEN (l.intergroup AND l.operation_id IS NULL) OR l.ignoree OR (o.id IS NOT NULL AND o.justif_data IS NULL AND (o.justif_attendu
-               OR o.notes LIKE 'Écriture automatique%' OR o.notes LIKE 'Encaissement automatique%')) THEN 'non_necessaire'
+        -- Fournisseur « session annuelle » ou « rien à faire » : statut propre, hors des lignes à rapprocher.
+        CASE WHEN (l.intergroup AND l.operation_id IS NULL) OR l.ignoree THEN 'non_necessaire'
+             WHEN f.mode IN ('session', 'rien') AND (o.id IS NULL OR o.justif_data IS NULL) THEN f.mode
+             WHEN o.id IS NOT NULL AND o.justif_data IS NULL AND (o.justif_attendu
+               OR o.notes LIKE 'Écriture automatique%' OR o.notes LIKE 'Encaissement automatique%') THEN 'non_necessaire'
              WHEN l.operation_id IS NOT NULL OR l.releve_carte_id IS NOT NULL OR l.note_frais_id IS NOT NULL THEN 'rapproche'
              ELSE 'a_rapprocher' END AS statut
       FROM lignes l
       LEFT JOIN operations o ON o.id = l.operation_id
       LEFT JOIN releves r ON r.id = l.releve_carte_id
       LEFT JOIN notes_frais nfl ON nfl.id = l.note_frais_id
+      LEFT JOIN fournisseurs f ON f.id = l.fournisseur_id
       WHERE l.compte_id = ANY($1) AND ($2 = '' OR to_char(l.date_op, 'YYYY-MM') = $2)
     ) x
     WHERE ${filtre === 'a_faire' ? "statut = 'a_rapprocher'" : filtre === 'rapproche' ? "statut = 'rapproche'"
-      : filtre === 'non_necessaire' ? "statut = 'non_necessaire'" : filtre === 'ecarts' ? 'operation_id IS NOT NULL AND NOT ecart_accepte' : 'TRUE'}
+      : ['non_necessaire', 'session', 'rien'].includes(filtre) ? `statut = '${filtre}'` : filtre === 'ecarts' ? 'operation_id IS NOT NULL AND NOT ecart_accepte' : 'TRUE'}
     ORDER BY date_op DESC, id DESC`, [idsComptes, moisFiltre]);
   const { rows: moisDispo } = await pool.query(`SELECT DISTINCT to_char(date_op, 'YYYY-MM') AS m FROM lignes WHERE compte_id = ANY($1) ORDER BY m DESC`, [idsComptes]);
   const nomsEntites = Object.fromEntries((await refs()).entites.map((e) => [e.id, e.nom]));

@@ -1812,7 +1812,8 @@ app.get('/rapprochement', requireAuth, async (req, res) => {
         r.periode_debut AS rc_debut, r.periode_fin AS rc_fin,
         (SELECT COUNT(*) FROM lignes x WHERE x.releve_id = r.id)::int AS rc_nb,
         -- Fournisseur « session annuelle » ou « rien à faire » : statut propre, hors des lignes à rapprocher.
-        CASE WHEN (l.intergroup AND l.operation_id IS NULL) OR l.ignoree THEN 'non_necessaire'
+        CASE WHEN l.ignoree AND l.montant > 0 AND l.libelle ~* 'PRELEVEMENT AUTOMATIQUE ENREGISTRE' THEN 'reglement_carte'
+             WHEN (l.intergroup AND l.operation_id IS NULL) OR l.ignoree THEN 'non_necessaire'
              WHEN o.notes LIKE 'Encaissement automatique%' AND o.justif_data IS NULL THEN 'revenu'
              WHEN f.mode IN ('session', 'rien') AND (o.id IS NULL OR o.justif_data IS NULL) THEN f.mode
              WHEN o.id IS NOT NULL AND o.justif_data IS NULL AND (o.justif_attendu
@@ -1827,7 +1828,8 @@ app.get('/rapprochement', requireAuth, async (req, res) => {
       WHERE l.compte_id = ANY($1) AND ($2 = '' OR to_char(l.date_op, 'YYYY-MM') = $2)
     ) x
     WHERE ${filtre === 'a_faire' ? "statut = 'a_rapprocher'" : filtre === 'rapproche' ? "statut = 'rapproche'"
-      : ['non_necessaire', 'session', 'rien', 'revenu'].includes(filtre) ? `statut = '${filtre}'` : filtre === 'ecarts' ? 'operation_id IS NOT NULL AND NOT ecart_accepte' : 'TRUE'}
+      : filtre === 'non_necessaire' ? "statut IN ('non_necessaire', 'reglement_carte')"
+      : ['session', 'rien', 'revenu'].includes(filtre) ? `statut = '${filtre}'` : filtre === 'ecarts' ? 'operation_id IS NOT NULL AND NOT ecart_accepte' : 'TRUE'}
     ORDER BY date_op DESC, id DESC`, [idsComptes, moisFiltre]);
   const { rows: moisDispo } = await pool.query(`SELECT DISTINCT to_char(date_op, 'YYYY-MM') AS m FROM lignes WHERE compte_id = ANY($1) ORDER BY m DESC`, [idsComptes]);
   const nomsEntites = Object.fromEntries((await refs()).entites.map((e) => [e.id, e.nom]));

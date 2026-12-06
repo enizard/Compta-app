@@ -155,7 +155,7 @@
           · <form method="post" action="/lignes/<%= l.id %>/ignorer" class="inline"><button class="link">ignorer</button></form>
         <% } %>
       </td>
-      <td class="statut-<%= l.statut %>"><%= { rapproche: '✓ Rapproché', non_necessaire: 'Rapprochement non nécessaire', session: 'Session annuelle', rien: 'Rien à faire', revenu: 'Revenu', a_rapprocher: 'À rapprocher' }[l.statut] %></td>
+      <td class="statut-<%= l.statut %>"><%= { rapproche: '✓ Rapproché', non_necessaire: 'Rapprochement non nécessaire', session: 'Session annuelle', rien: 'Rien à faire', revenu: 'Revenu', reglement_carte: 'Règlement de la carte', a_rapprocher: 'À rapprocher' }[l.statut] %></td>
     </tr>
   <% }) %>
   <% if (!lignes.length) { %><tr><td colspan="<%= compte.tous ? 7 : 6 %>" class="muted center"><%= filtre === 'a_faire' ? 'Tout est rapproché 🎉' : 'Aucune ligne.' %></td></tr><% } %>

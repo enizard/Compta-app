@@ -81,6 +81,11 @@ async function rapprocher() {
     }
   }
 
+  // 1 ter) Sur le relevé AMEX, « PRÉLÈVEMENT AUTOMATIQUE ENREGISTRÉ - MERCI » est le règlement de la carte par le compte
+  // courant (l'autre face du prélèvement AMEX) : ni recette ni dépense, hors rapprochement.
+  await pool.query(`UPDATE lignes l SET ignoree = TRUE FROM comptes c WHERE c.id = l.compte_id AND c.banque = 'AMEX'
+    AND l.montant > 0 AND l.libelle ~* 'PRELEVEMENT AUTOMATIQUE ENREGISTRE' AND NOT l.ignoree AND l.operation_id IS NULL`);
+
   // 1 bis) Prélèvement AMEX sur le compte courant ↔ relevé AMEX de la même société arrêté juste avant
   // (le relevé AMEX contient aussi les remboursements et paiements : on rapproche par la date, pas par le montant).
   const { rows: amex } = await pool.query(`

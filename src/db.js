@@ -161,6 +161,7 @@ async function init() {
       paiement TEXT NOT NULL,
       appris_le TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    ALTER TABLE cartes ADD COLUMN IF NOT EXISTS entite TEXT; -- société à qui appartient la carte (NULL = carte personnelle ou inconnue)
     ALTER TABLE lignes ADD COLUMN IF NOT EXISTS ecart_accepte BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE fournisseurs ADD COLUMN IF NOT EXISTS automatise BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE fournisseurs ADD COLUMN IF NOT EXISTS ecriture_auto BOOLEAN NOT NULL DEFAULT FALSE;
@@ -325,6 +326,9 @@ async function init() {
     SELECT e.id, p.p, NOT (p.p = 'AMEX' AND e.nom <> 'Simple and New')
     FROM entites e CROSS JOIN unnest($1::text[]) AS p(p)
     ON CONFLICT DO NOTHING`, [['CB CIC', 'AMEX', 'Avance CC', 'Virement / prélèvement CIC', 'Autre']]);
+  // Cartes AMEX : …1001 Simple and New, …1003 carte personnelle (avance en compte courant), …1006 Memmi.
+  await pool.query(`INSERT INTO cartes (numero, paiement, entite) VALUES ('1001','AMEX','Simple and New'), ('1003','Avance CC',NULL), ('1006','AMEX','Memmi')
+    ON CONFLICT (numero) DO UPDATE SET paiement=EXCLUDED.paiement, entite=EXCLUDED.entite`);
   // Banque Populaire et BNP : seulement Memmi.
   await pool.query(`INSERT INTO moyens_entite (entite_id, paiement, actif)
     SELECT e.id, p.p, e.nom = 'Memmi' FROM entites e CROSS JOIN unnest($1::text[]) AS p(p)

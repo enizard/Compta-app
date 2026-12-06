@@ -224,6 +224,14 @@ async function appliquerCartes() {
 // Moyen de paiement d'un document : mention explicite, marque de la carte, ou carte déjà connue.
 // Moyen de paiement proposé seulement quand il est sûr : carte déjà connue (4 derniers chiffres), AMEX écrit
 // sur le document, ou mention manuscrite. Sinon rien (« Je ne sais plus », déterminé au rapprochement).
+// Société d'après la carte utilisée (4 derniers chiffres d'une carte connue rattachée à une société).
+async function societeDepuisCarte(r) {
+  const m = r.carte && String(r.carte).match(/(\d{4})\D*$/);
+  if (!m) return null;
+  const { rows } = await pool.query('SELECT entite FROM cartes WHERE numero=$1', [m[1]]);
+  return (rows[0] && rows[0].entite) || null;
+}
+
 async function paiementDepuisDocument(r) {
   if (r.paiement && (['Avance CC', 'Note de frais'].includes(r.paiement) || r.mentions_manuscrites)) return r.paiement;
   if (r.carte && /amex|american\s*express/i.test(r.carte)) return 'AMEX';
@@ -342,4 +350,5 @@ async function completerAttendu(r, doc) {
 }
 
 module.exports = {
+  societeDepuisCarte,
   majDevises, completerAttendu, trouverProvisoire, trouverCompte, insererLignes, rapprocher, candidats, attribuerSocietes, ecarts, paiementAttendu, corrigerDepuisLigne, paiementDepuisDocument, appliquerCartes };

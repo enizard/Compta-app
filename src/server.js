@@ -690,7 +690,8 @@ async function creerOperationsAuto(lotId) {
         WHERE o.type = 'recette' AND e.nom = $1 AND lower(o.numero_facture) = lower($2) LIMIT 1`, [r.societe_nom, r.numero_facture]);
       if (memeNum[0]) continue;
     }
-    const ent = entites.find((e) => e.nom === r.societe_nom);
+    if (!r.societe_nom) r.societe_nom = await releves.societeDepuisCarte(r);
+  const ent = entites.find((e) => e.nom === r.societe_nom);
     // Facture de vente émise par l'une de nos sociétés : recette « Ventes / honoraires », non réglée jusqu'au rapprochement.
     const vente = r.sens === 'vente';
     const cat = categories.find((c) => c.nom === (vente && !/ventes|loyers per/i.test(r.categorie || '') ? 'Ventes / honoraires' : r.categorie));
@@ -1001,6 +1002,7 @@ app.get('/depot/:id', requireAuth, async (req, res) => {
   if (d.statut !== 'a_valider') return res.redirect(d.lot_id ? `/lot/${d.lot_id}?liste=1` : '/operations');
   const r = d.resultat || {};
   const { entites, categories } = await refs();
+  if (!r.societe_nom) r.societe_nom = await releves.societeDepuisCarte(r);
   const ent = entites.find((e) => e.nom === r.societe_nom);
   const vente = r.sens === 'vente';
   const cat = categories.find((c) => c.nom === (vente && !/ventes|loyers per/i.test(r.categorie || '') ? 'Ventes / honoraires' : r.categorie));
@@ -1620,6 +1622,7 @@ async function creerNoteFrais(f, userId) {
   let r = {}, erreur = null;
   try { if (process.env.ANTHROPIC_API_KEY) r = await lireNoteFrais(f.buffer, f.mimetype, f.originalname); } catch (e) { erreur = e.message; }
   const { entites } = await refs();
+  if (!r.societe_nom) r.societe_nom = await releves.societeDepuisCarte(r);
   const ent = entites.find((e) => e.nom === r.societe_nom);
   const { rows } = await pool.query(`INSERT INTO notes_frais (entite_id, beneficiaire, date, periode, montant, nom, mimetype, data, lignes, created_by)
     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,

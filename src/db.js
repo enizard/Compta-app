@@ -325,6 +325,8 @@ async function init() {
     SELECT e.id, p.p, NOT (p.p = 'AMEX' AND e.nom <> 'Simple and New')
     FROM entites e CROSS JOIN unnest($1::text[]) AS p(p)
     ON CONFLICT DO NOTHING`, [['CB CIC', 'AMEX', 'Avance CC', 'Virement / prélèvement CIC', 'Autre']]);
+  // Memmi a une carte AMEX.
+  await pool.query(`UPDATE moyens_entite m SET actif=TRUE FROM entites e WHERE e.id=m.entite_id AND e.nom='Memmi' AND m.paiement='AMEX'`);
 
   const cats = ['Ventes / honoraires', 'Loyers perçus', 'Achats', 'Sous-traitance', 'Loyers & charges',
     'Honoraires (comptable, avocat…)', 'Assurances', 'Banque & frais', 'Télécom & logiciels',

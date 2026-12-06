@@ -219,8 +219,10 @@ async function appliquerCartes() {
 }
 
 // Moyen de paiement d'un document : mention explicite, marque de la carte, ou carte déjà connue.
+// Moyen de paiement proposé seulement quand il est sûr : carte déjà connue (4 derniers chiffres), AMEX écrit
+// sur le document, ou mention manuscrite. Sinon rien (« Je ne sais plus », déterminé au rapprochement).
 async function paiementDepuisDocument(r) {
-  if (r.paiement) return r.paiement;
+  if (r.paiement && (['Avance CC', 'Note de frais'].includes(r.paiement) || r.mentions_manuscrites)) return r.paiement;
   if (r.carte && /amex|american\s*express/i.test(r.carte)) return 'AMEX';
   const m = r.carte && String(r.carte).match(/(\d{4})\D*$/);
   if (m) {

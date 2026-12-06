@@ -1463,7 +1463,8 @@ app.post('/operations/:id', requireAuth, upload.single('justificatif'), async (r
   }
   // Société / moyen de paiement saisis mais absents du document : ajoutés sur le justificatif.
   await enregistrerDevise(req.params.id, req.body);
-  await tamponner(req.params.id, libPaiement);
+  // Tampon en arrière-plan : l'enregistrement répond tout de suite.
+  tamponner(req.params.id, libPaiement).catch((e) => console.error('Tampon :', e.message));
   flash(req, 'Opération mise à jour.');
   res.redirect('/operations');
 });
@@ -2016,13 +2017,14 @@ app.post('/admin/tickets/traduire', requireAdmin, async (req, res) => {
   res.json({ a_traiter: rows.length, deja_en_cours: traductionEnCours });
   if (traductionEnCours) return;
   traductionEnCours = true;
-  try { for (const r of rows) await tamponner(r.id, libPaiement); } finally { traductionEnCours = false; }
+  try { for (const r of rows) await tamponner(r.id, libPaiement, { attendre: true }); } finally { traductionEnCours = false; }
 });
 app.get('/admin/tickets/traduits', requireAdmin, async (req, res) => res.json((await pool.query(
   "SELECT id, tiers, date_op::text AS date FROM operations WHERE COALESCE(traduction, '') <> '' ORDER BY id")).rows));
 // Opérations déjà enregistrées : devise et traduction relues sur le justificatif (montant en devise → euros).
 app.post('/admin/operations/devises', requireAdmin, async (req, res) => {
   const ids = String((req.body || {}).ids || '').split(/[^0-9]+/).map(Number).filter(Boolean);
+  res.json({ en_cours: ids.length }); // traitement en arrière-plan (plusieurs secondes par document)
   const out = [];
   for (const id of ids) {
     const { rows } = await pool.query(`SELECT o.id, o.date_op::text AS date, COALESCE(o.justif_orig, o.justif_data) AS doc,
@@ -2040,11 +2042,15 @@ app.post('/admin/operations/devises', requireAdmin, async (req, res) => {
           [id, r.devise, md, c ? Math.round(md * c.cours * 100) / 100 : null, o.rapprochee]);
       }
       await pool.query('UPDATE operations SET traduction=$2 WHERE id=$1', [id, r.traduction || '']);
-      await tamponner(id, libPaiement);
+      await tamponner(id, libPaiement, { attendre: true });
       out.push({ id, devise: r.devise, total: r.total, traduit: !!r.traduction });
     } catch (e) { out.push({ id, erreur: e.message }); }
   }
-  res.json(out);
+  await pool.query("INSERT INTO app_config (cle, valeur) VALUES ('devises_resultat', $1) ON CONFLICT (cle) DO UPDATE SET valeur=$1", [JSON.stringify(out)]);
+});
+app.get('/admin/operations/devises', requireAdmin, async (req, res) => {
+  const { rows } = await pool.query("SELECT valeur FROM app_config WHERE cle='devises_resultat'");
+  res.type('json').send(rows[0] ? rows[0].valeur : '[]');
 });
 
 app.get('/admin/releves/incomplets', requireAdmin, async (req, res) => res.json((await pool.query(SQL_INCOMPLETS + ' ORDER BY r.id')).rows));

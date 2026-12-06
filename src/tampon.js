@@ -81,7 +81,7 @@ async function tamponImage(buffer, mimetype, lignes) {
 }
 
 // libPaiement : libellé du moyen de paiement selon la société (fourni par le serveur).
-async function tamponner(opId, libPaiement) {
+async function tamponner(opId, libPaiement, { attendre = false } = {}) {
   const { rows } = await pool.query(`SELECT o.justif_data, o.justif_orig, o.justif_type, o.paiement, o.doc_a_societe, o.doc_a_paiement, o.invites, o.objet, o.doc_a_invites, o.note_tampon,
       o.type_document, o.traduction, o.justif_orig_type, e.nom AS entite FROM operations o LEFT JOIN entites e ON e.id = o.entite_id WHERE o.id = $1`, [opId]);
   const o = rows[0];
@@ -91,12 +91,17 @@ async function tamponner(opId, libPaiement) {
   const type = (o.justif_orig ? o.justif_orig_type : null) || o.justif_type || '';
   if (!/pdf|^image\/(jpe?g|png|webp)/.test(type)) return;
   // Ticket : langue détectée une fois ; s'il n'est pas en français, traduction ajoutée en dernière page.
+  // La détection se fait en arrière-plan (sauf attendre) pour ne pas ralentir l'enregistrement : le tampon est refait ensuite.
   if (o.type_document === 'ticket' && o.traduction === null) {
-    try {
-      const t = await analyse.traduire(base, type);
-      o.traduction = t.traduction || '';
-      await pool.query('UPDATE operations SET traduction=$1 WHERE id=$2', [o.traduction, opId]);
-    } catch (e) { console.error(`Traduction opération ${opId} :`, e.message); }
+    const detecter = async () => {
+      try {
+        const t = await analyse.traduire(base, type);
+        await pool.query('UPDATE operations SET traduction=$1 WHERE id=$2 AND traduction IS NULL', [t.traduction || '', opId]);
+        return true;
+      } catch (e) { console.error(`Traduction opération ${opId} :`, e.message); return false; }
+    };
+    if (attendre) { if (await detecter()) return tamponner(opId, libPaiement); }
+    else setImmediate(async () => { if (await detecter()) await tamponner(opId, libPaiement); });
   }
   const lignes = [];
   if (!o.doc_a_societe && o.entite) lignes.push(`Société : ${o.entite}`);

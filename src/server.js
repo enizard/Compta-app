@@ -2864,8 +2864,14 @@ app.get('/intergroup', requireAdmin, async (req, res) => {
   const { rows: rembs } = await pool.query(`SELECT l.id, l.date_op, l.libelle, l.montant, c.entite_id, c.banque, c.numero, c.id AS compte_id
     FROM lignes l JOIN comptes c ON c.id = l.compte_id WHERE c.entite_id IS NOT NULL AND l.operation_id IS NULL AND l.montant > 0
       AND l.libelle ~* '(EMMANUEL\\s+NIZARD|NIZARD\\s+EMMANUEL|M\\.?\\s+NIZARD)'`);
-  for (const l of rembs) mvts.push({ date: l.date_op, nature: "Remboursement de l'associé", texte: `${l.libelle} (${l.banque} …${l.numero || '?'})`,
+  for (const l of rembs) mvts.push({ date: l.date_op, nature: "Apport de l'associé", texte: `${l.libelle} (${l.banque} …${l.numero || '?'})`,
     debiteur: l.entite_id, creancier: -1, montant: Number(l.montant), href: `/rapprochement?compte=${l.compte_id}`, ref: 'relevé' });
+  // 2 ter bis. Remboursement du compte courant à l'associé (virement sortant marqué « Remboursement CC ») : réduit ce que la société lui doit.
+  const { rows: rembCC } = await pool.query(`SELECT l.id, l.date_op, l.libelle, l.montant, c.entite_id, c.banque, c.numero, c.id AS compte_id
+    FROM lignes l JOIN comptes c ON c.id = l.compte_id WHERE c.entite_id IS NOT NULL AND l.operation_id IS NULL AND l.montant < 0
+      AND l.tag ~* '^Remboursement CC'`);
+  for (const l of rembCC) mvts.push({ date: l.date_op, nature: 'Remboursement du compte courant', texte: `${l.libelle} (${l.banque} …${l.numero || '?'})${/\?/.test(l.tag || '') ? ' — à confirmer' : ''}`,
+    debiteur: -1, creancier: l.entite_id, montant: Math.abs(Number(l.montant)), href: `/rapprochement?compte=${l.compte_id}`, ref: `L${l.id}` });
   // 2 quater. Dépense payée par une de nos sociétés pour Memmi (document envoyé « C'est pour Memmi ») : Memmi doit.
   const { rows: pourMemmi } = await pool.query(`SELECT l.id, l.date_op, l.libelle, l.montant, c.entite_id, c.banque, c.numero, c.id AS compte_id
     FROM lignes l JOIN comptes c ON c.id = l.compte_id WHERE c.entite_id IS NOT NULL AND l.hors_destination ~* 'memmi'`);
@@ -2893,6 +2899,20 @@ app.get('/intergroup', requireAdmin, async (req, res) => {
       && Math.abs(s.montant - v.montant) < 0.01 && Math.abs(s.date - v.date) <= 5 * 864e5 && (s.apparie = true))) continue;
     mvts.push(v);
   }
+  // Soldes à la dernière clôture (bilans) : point de départ de chaque paire ; seuls les mouvements postérieurs s'y ajoutent.
+  const cle = (x, y) => [x, y].sort((p, q) => p - q).join('|');
+  const { rows: ouv } = await pool.query('SELECT * FROM soldes_ouverture');
+  const clotures = {};
+  for (const o of ouv) {
+    const k = cle(o.debiteur, o.creancier);
+    if (!clotures[k] || o.date_cloture > clotures[k]) clotures[k] = o.date_cloture;
+  }
+  for (let i = mvts.length - 1; i >= 0; i--) {
+    const d = clotures[cle(mvts[i].debiteur, mvts[i].creancier)];
+    if (d && mvts[i].date <= d) mvts.splice(i, 1);
+  }
+  for (const o of ouv) mvts.push({ date: o.date_cloture, nature: `Solde à la clôture du ${o.date_cloture.toLocaleDateString('fr-FR')}`,
+    texte: o.source || '', debiteur: o.debiteur, creancier: o.creancier, montant: Number(o.montant), href: '', ref: 'bilan', ouverture: true });
   mvts.sort((a, b) => b.date - a.date);
   // Solde net par paire de sociétés.
   const paires = {};

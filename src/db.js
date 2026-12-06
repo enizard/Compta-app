@@ -340,6 +340,30 @@ async function init() {
   await pool.query('ALTER TABLE entites ADD COLUMN IF NOT EXISTS debut_analyse DATE');
   await pool.query(`UPDATE entites SET debut_analyse = CASE nom WHEN 'Simple and New' THEN DATE '2025-10-01' ELSE DATE '2026-01-01' END
     WHERE nom IN ('Simple and New', 'LMF', 'BMG', 'SCI E NIZARD') AND debut_analyse IS NULL`);
+  // BMG clôture au 30/09 comme Simple and New : exercice et analyse à partir du 01/10/2025.
+  if (!(await pool.query("SELECT 1 FROM app_config WHERE cle='exercice_bmg'")).rows[0]) {
+    await pool.query("UPDATE entites SET debut_exercice = 10, debut_analyse = DATE '2025-10-01' WHERE nom = 'BMG'");
+    await pool.query("INSERT INTO app_config (cle, valeur) VALUES ('exercice_bmg', '1') ON CONFLICT DO NOTHING");
+  }
+  // Soldes intergroup et comptes courants à la dernière clôture (bilans Cattan) : point de départ du suivi.
+  // debiteur / creancier : id de société, ou -1 pour l'associé (compte courant).
+  await pool.query(`CREATE TABLE IF NOT EXISTS soldes_ouverture (id SERIAL PRIMARY KEY, debiteur INT NOT NULL, creancier INT NOT NULL,
+    montant NUMERIC(14,2) NOT NULL, date_cloture DATE NOT NULL, source TEXT)`);
+  if (!(await pool.query("SELECT 1 FROM app_config WHERE cle='soldes_ouverture_1'")).rows[0]) {
+    const id = async (n) => (await pool.query('SELECT id FROM entites WHERE nom=$1', [n])).rows[0].id;
+    const [san, lmf, bmg, sci] = [await id('Simple and New'), await id('LMF'), await id('BMG'), await id('SCI E NIZARD')];
+    const lignes = [
+      [sci, san, 51332, '2025-09-30', 'Bilan SaN au 30/09/2025 — 267120 Créances SCI'],
+      [bmg, san, 684, '2025-09-30', 'Bilans SaN et BMG au 30/09/2025 — 467200 / 467100'],
+      [san, -1, 57003, '2025-09-30', 'Bilan SaN au 30/09/2025 — 455170 Compte courant Emmanuel Nizard'],
+      [bmg, -1, 2, '2025-09-30', 'Bilan BMG au 30/09/2025 — 455100 Associés'],
+      [san, lmf, 52140, '2025-12-31', 'Bilan LMF au 31/12/2025 — 467100 Factures LMF payées par S&N'],
+      [bmg, lmf, 23259, '2025-12-31', 'Bilans BMG au 30/09/2025 et LMF au 31/12/2025 — 171000 / 455000001'],
+      [lmf, -1, 1372, '2025-12-31', 'Bilan LMF au 31/12/2025 — 455000 Emmanuel Nizard'],
+    ];
+    for (const l of lignes) await pool.query('INSERT INTO soldes_ouverture (debiteur, creancier, montant, date_cloture, source) VALUES ($1,$2,$3,$4,$5)', l);
+    await pool.query("INSERT INTO app_config (cle, valeur) VALUES ('soldes_ouverture_1', '1') ON CONFLICT DO NOTHING");
+  }
   await pool.query(`CREATE OR REPLACE FUNCTION hors_exercice(cpt INT, d DATE) RETURNS BOOLEAN LANGUAGE sql STABLE AS
     $$ SELECT COALESCE((SELECT d < e.debut_analyse FROM comptes c JOIN entites e ON e.id = c.entite_id WHERE c.id = cpt), FALSE) $$`);
   if (!(await pool.query("SELECT 1 FROM app_config WHERE cle='moyens_memmi_1'")).rows[0]) {

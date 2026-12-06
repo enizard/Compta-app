@@ -1,6 +1,6 @@
 <%- include('partials/header') %>
-<div class="head"><h1>Intergroup</h1></div>
-<p class="muted">Trésorerie d'une société à l'autre, toutes années confondues : dépenses payées ou recettes encaissées par le compte d'une autre société, virements entre sociétés, dépenses payées pour une autre société, avances de l'associé.</p>
+<div class="head"><h1>Intergroup &amp; comptes courants</h1></div>
+<p class="muted">Ce que les sociétés se doivent entre elles et ce qu'elles doivent à l'associé (compte courant) : solde à la dernière clôture (bilan), puis mouvements depuis — dépenses payées ou recettes encaissées par le compte d'une autre société, virements entre sociétés, dépenses payées pour une autre société, avances et remboursements du compte courant.</p>
 
 <h2>Qui doit combien à qui</h2>
 <% if (!soldes.length) { %><p class="muted">Aucune dette entre sociétés.</p><% } %>
@@ -19,8 +19,8 @@
   <thead><tr><th>Date</th><th>Nature</th><th>Détail</th><th>Qui doit à qui</th><th class="r">Montant</th><th></th></tr></thead>
   <tbody>
   <% liste.forEach(m => { %>
-    <tr><td class="nowrap"><%= m.date.toLocaleDateString('fr-FR') %></td><td><%= m.nature %></td><td><%= m.texte %></td>
-      <td><strong><%= m.de %></strong> → <%= m.a %></td><td class="r"><%= fmt(m.montant) %></td><td><a href="<%= m.href %>"><%= m.ref %></a></td></tr>
+    <tr<%- m.ouverture ? ' style="background:#f6f6f2;font-style:italic"' : '' %>><td class="nowrap"><%= m.date.toLocaleDateString('fr-FR') %></td><td><%= m.nature %></td><td><%= m.texte %></td>
+      <td><strong><%= m.de %></strong> → <%= m.a %></td><td class="r"><%= fmt(m.montant) %></td><td><% if (m.href) { %><a href="<%= m.href %>"><%= m.ref %></a><% } else { %><span class="muted"><%= m.ref %></span><% } %></td></tr>
   <% }) %>
   <% if (!liste.length) { %><tr><td colspan="6" class="muted center">Aucun mouvement.</td></tr><% } %>
   </tbody>

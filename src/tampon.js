@@ -14,11 +14,12 @@ async function ajouterTraduction(buffer, type, traduction) {
   const doc = /pdf/.test(type) ? await PDFDocument.load(buffer, { ignoreEncryption: true }) : await PDFDocument.create();
   const A4 = [595.28, 841.89], marge = 50;
   if (!/pdf/.test(type)) {
+    // Photo : une page à ses proportions, sans marge, pour qu'elle remplisse la largeur de l'aperçu.
     const jpg = await sharp(buffer).rotate().jpeg({ quality: 88 }).toBuffer();
     const img = await doc.embedJpg(jpg);
-    const k = Math.min((A4[0] - 2 * marge) / img.width, (A4[1] - 2 * marge) / img.height, 1);
-    const p = doc.addPage(A4);
-    p.drawImage(img, { x: (A4[0] - img.width * k) / 2, y: A4[1] - marge - img.height * k, width: img.width * k, height: img.height * k });
+    const h = A4[0] * img.height / img.width;
+    const p = doc.addPage([A4[0], h]);
+    p.drawImage(img, { x: 0, y: 0, width: A4[0], height: h });
   }
   const gras = await doc.embedFont(StandardFonts.HelveticaBold), font = await doc.embedFont(StandardFonts.Helvetica);
   const taille = 10, inter = 13.5, largeur = A4[0] - 2 * marge;

@@ -2371,6 +2371,12 @@ setTimeout(async () => {
         reglement='Partiellement réglé', reglement_saisi=TRUE WHERE id IN (1420, 1396)`);
       await pool.query("INSERT INTO app_config (cle, valeur) VALUES ('complements_1', '1') ON CONFLICT DO NOTHING");
     }
+    // Photos converties en PDF (traduction) : page refaite aux proportions de la photo (une fois).
+    if (!(await pool.query("SELECT 1 FROM app_config WHERE cle='photos_pdf_1'")).rows[0]) {
+      await pool.query("INSERT INTO app_config (cle, valeur) VALUES ('photos_pdf_1', '1') ON CONFLICT DO NOTHING");
+      const { rows } = await pool.query("SELECT id FROM operations WHERE justif_orig_type LIKE 'image/%' AND COALESCE(traduction, '') <> ''");
+      setImmediate(async () => { for (const r of rows) await tamponner(r.id, libPaiement).catch(() => {}); });
+    }
     // Dépôt 371 (ticket israélien à l'envers) : société, paiement et montant lus à la main (« MEMMI CC », 430 ₪).
     if (!(await pool.query("SELECT 1 FROM app_config WHERE cle='depot_371'")).rows[0]) {
       await pool.query(`UPDATE depots SET resultat = resultat || '{"societe":"MEMMI","societe_nom":"Memmi","paiement":"Avance CC","mentions_manuscrites":"MEMMI CC","devise":"ILS","montant_devise":430}'::jsonb

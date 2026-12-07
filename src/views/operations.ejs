@@ -124,7 +124,7 @@
       <% } else if (o.note_frais_id && !o.rapprochee) { %>
       <td class="<%= o.ndf_payee ? 'pos' : 'warn' %>" style="white-space:nowrap" title="Dans la note de frais n° <%= o.note_frais_id %><%= o.ndf_benef ? ' (' + o.ndf_benef + ')' : '' %><%= o.ndf_payee ? ', remboursée' : ', pas encore remboursée' %>"><a href="/notes-frais/<%= o.note_frais_id %>"><%= o.ndf_payee ? '✓ Note de frais' : 'Note de frais' %></a></td>
       <% } else if (o.avenir) { %>
-      <td class="muted" style="white-space:nowrap" title="Postérieure au dernier relevé chargé (<%= o.avenir.compte.libelle %>, jusqu'au <%= o.avenir.fin.toLocaleDateString('fr-FR') %>) : sera rapprochée à l'arrivée du prochain relevé">Relevé à venir</td>
+      <td class="muted" style="white-space:nowrap" title="<%= o.avenir.fin ? `Postérieure au dernier relevé chargé (${o.avenir.compte.libelle}, jusqu'au ${o.avenir.fin.toLocaleDateString('fr-FR')})` : 'Aucun relevé chargé pour ce moyen de paiement' %> : sera rapprochée à l'arrivée du relevé">Relevé à venir</td>
       <% } else { %>
       <td class="<%= o.rapprochee ? 'pos' : avanceCC ? 'muted' : 'neg' %>" style="white-space:nowrap" title="<%= o.rapprochee ? 'Trouvée sur un relevé bancaire' : avanceCC ? 'Payée par l\'associé (avance en compte courant) : pas de ligne bancaire à rapprocher' : 'Pas encore trouvée sur un relevé bancaire' %>"><%= o.rapprochee ? '✓ Rapproché' : avanceCC ? 'Avance CC' : 'Non rapproché' %><% if (o.attente_complement) { %> <span class="badge warn" title="<%= o.attente_complement %>">⏳ en attente de complément</span><% } %></td>
       <% } %>

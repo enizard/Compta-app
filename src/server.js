@@ -1604,8 +1604,11 @@ function releveAVenir(o, comptes) {
   const p = o.paiement || '';
   if (/^AMEX/.test(p)) cs = cs.filter((c) => c.banque === 'AMEX');
   else if (/^CB CIC/.test(p)) cs = cs.filter((c) => c.banque === 'CIC');
-  else if (/^Virement/.test(p)) cs = cs.filter((c) => c.nature === 'compte');
-  if (!cs.length) return null;
+  else if (/Banque Pop/i.test(p)) cs = cs.filter((c) => c.banque === 'BPOP');
+  else if (/BNP/i.test(p)) cs = cs.filter((c) => c.banque === 'BNP');
+  else if (/^Virement/.test(p)) cs = cs.filter((c) => c.nature === 'compte' && (!/CIC/.test(p) || c.banque === 'CIC'));
+  // Aucun relevé chargé pour le compte qui paie (ex. Banque Pop / BNP de Memmi) : rien à rapprocher pour l'instant.
+  if (!cs.length) return o.entite_id ? { fin: null, compte: null } : null;
   const fin = new Date(Math.max(...cs.map((c) => c.fin.getTime())));
   return new Date(o.date_op) > fin ? { fin, compte: cs.find((c) => c.fin.getTime() === fin.getTime()) } : null;
 }

@@ -81,8 +81,16 @@ async function traiterMail(mail, mid, deps) {
     return;
   }
   // Pièces jointes exploitables (PDF, images). Sinon, le contenu de l'e-mail lui-même sert de facture.
+  // Type déduit aussi du nom ou du contenu : certains expéditeurs envoient leurs PDF en « application/octet-stream ».
+  for (const a of mail.attachments || []) {
+    if (!/^application\/(octet-stream|x-pdf|download)/i.test(a.contentType || '')) continue;
+    const debut = a.content ? a.content.slice(0, 5).toString('latin1') : '';
+    if (debut === '%PDF-' || /\.pdf$/i.test(a.filename || '')) a.contentType = 'application/pdf';
+    else if (/\.(jpe?g)$/i.test(a.filename || '')) a.contentType = 'image/jpeg';
+    else if (/\.png$/i.test(a.filename || '')) a.contentType = 'image/png';
+  }
   const pj = (mail.attachments || []).filter((a) => /^application\/pdf$|^image\/(jpeg|png|webp|heic)/i.test(a.contentType)
-    && !(a.contentDisposition === 'inline' && /^image\//.test(a.contentType) && a.size < 30000));
+    && !(/^image\//.test(a.contentType) && a.size < 30000));
   const fichiers = pj.length ? pj.map((a) => ({ originalname: a.filename || 'piece-jointe', mimetype: a.contentType.toLowerCase(), buffer: a.content }))
     : [{ originalname: `${sujet.replace(/[\\/:*?"<>|]+/g, ' ').slice(0, 80)}.html`, mimetype: 'text/html',
       buffer: Buffer.from(`<!DOCTYPE html><meta charset="utf-8"><p><b>De :</b> ${escape(de)}<br><b>Objet :</b> ${escape(sujet)}<br><b>Date :</b> ${recu.toLocaleString('fr-FR', { timeZone: 'Europe/Paris' })}</p><hr>${mail.html || `<pre>${escape(mail.text || '')}</pre>`}`) }];

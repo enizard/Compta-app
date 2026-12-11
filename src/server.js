@@ -2555,15 +2555,16 @@ function factureDepuisForm(b) {
   return { entite_id: Number(b.entite_id), date: b.date || null, client_nom: (b.client_nom || '').trim(), client_adresse: (b.client_adresse || '').trim(),
     client_tva: (b.client_tva || '').trim() || null, bon_commande: (b.bon_commande || '').trim() || null,
     lignes: paires(b.l_designation, b.l_montant), frais: paires(b.f_designation, b.f_montant),
-    taux_tva: num(b.taux_tva), acompte: num(b.acompte), conditions: (b.conditions || '').trim() || null };
+    taux_tva: num(b.taux_tva), acompte: num(b.acompte), conditions: (b.conditions || '').trim() || null,
+    client_entite_id: Number(b.client_entite_id) || null, validite_jours: Number(b.validite_jours) || 30, prospect_id: Number(b.prospect_id) || null };
 }
 
 app.get('/factures-vente', requireAuth, async (req, res) => {
   const { rows: entites } = await pool.query('SELECT id, nom, facture_prefixe, facture_prochain FROM entites ORDER BY nom');
   const societe = Number(req.query.societe) || null;
   const { rows: factures } = await pool.query(`
-    SELECT f.*, e.nom AS entite, o.reglement FROM factures_vente f JOIN entites e ON e.id = f.entite_id
-      LEFT JOIN operations o ON o.id = f.operation_id
+    SELECT f.*, e.nom AS entite, o.reglement, dv.numero AS devis_numero FROM factures_vente f JOIN entites e ON e.id = f.entite_id
+      LEFT JOIN operations o ON o.id = f.operation_id LEFT JOIN devis dv ON dv.id = f.devis_id
     WHERE ($1::int IS NULL OR f.entite_id = $1)
     ORDER BY f.statut = 'brouillon' DESC, f.date DESC NULLS FIRST, f.id DESC`, [societe]);
   factures.forEach((f) => { f.totaux = totauxFacture(f); });
@@ -2581,23 +2582,24 @@ app.get('/factures-vente/nouvelle', requireAuth, async (req, res) => {
   if (!e[0]) return res.redirect('/factures-vente');
   const f = { entite_id: e[0].id, date: new Date().toISOString().slice(0, 10), lignes: [{}], frais: [], taux_tva: 20, acompte: 0,
     conditions: e[0].facture_conditions || '' };
-  res.render('facture_vente_form', { f, entite: e[0], clients: await clientsConnus() });
+  res.render('facture_vente_form', { f, entite: e[0], clients: await clientsConnus(), groupe: await groupe() });
 });
 
 app.post('/factures-vente', requireAuth, async (req, res) => {
   const f = factureDepuisForm(req.body);
   const { rows } = await pool.query(`INSERT INTO factures_vente (entite_id, date, client_nom, client_adresse, client_tva, bon_commande,
-      lignes, frais, taux_tva, acompte, conditions) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
+      lignes, frais, taux_tva, acompte, conditions, client_entite_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
     [f.entite_id, f.date, f.client_nom, f.client_adresse, f.client_tva, f.bon_commande, JSON.stringify(f.lignes), JSON.stringify(f.frais),
-      f.taux_tva, f.acompte, f.conditions]);
+      f.taux_tva, f.acompte, f.conditions, f.client_entite_id]);
   flash(req, 'Brouillon enregistré. Vérifiez-le puis cliquez sur « Émettre » pour lui attribuer son numéro.');
   res.redirect(`/factures-vente/${rows[0].id}`);
 });
 
 async function factureVente(id) {
   const { rows } = await pool.query(`SELECT f.*, e.nom AS entite, e.facture_tva_intra, e.facture_mention_tva, e.facture_banque,
-      e.facture_penalites, e.facture_pied, e.facture_prefixe, e.facture_prochain, (e.logo IS NOT NULL) AS a_logo, o.reglement
-    FROM factures_vente f JOIN entites e ON e.id = f.entite_id LEFT JOIN operations o ON o.id = f.operation_id WHERE f.id=$1`, [id]);
+      e.facture_penalites, e.facture_pied, e.facture_prefixe, e.facture_prochain, (e.logo IS NOT NULL) AS a_logo, o.reglement, dv.numero AS devis_numero
+    FROM factures_vente f JOIN entites e ON e.id = f.entite_id LEFT JOIN operations o ON o.id = f.operation_id
+      LEFT JOIN devis dv ON dv.id = f.devis_id WHERE f.id=$1`, [id]);
   if (rows[0]) rows[0].totaux = totauxFacture(rows[0]);
   return rows[0];
 }
@@ -2612,15 +2614,15 @@ app.get('/factures-vente/:id/modifier', requireAuth, async (req, res) => {
   const f = await factureVente(req.params.id);
   if (!f || f.statut !== 'brouillon') return res.redirect(`/factures-vente/${req.params.id}`);
   const { rows: e } = await pool.query('SELECT * FROM entites WHERE id=$1', [f.entite_id]);
-  res.render('facture_vente_form', { f, entite: e[0], clients: await clientsConnus() });
+  res.render('facture_vente_form', { f, entite: e[0], clients: await clientsConnus(), groupe: await groupe() });
 });
 
 app.post('/factures-vente/:id', requireAuth, async (req, res) => {
   const f = factureDepuisForm(req.body);
   await pool.query(`UPDATE factures_vente SET date=$1, client_nom=$2, client_adresse=$3, client_tva=$4, bon_commande=$5, lignes=$6, frais=$7,
-      taux_tva=$8, acompte=$9, conditions=$10 WHERE id=$11 AND statut='brouillon'`,
+      taux_tva=$8, acompte=$9, conditions=$10, client_entite_id=$12 WHERE id=$11 AND statut='brouillon'`,
     [f.date, f.client_nom, f.client_adresse, f.client_tva, f.bon_commande, JSON.stringify(f.lignes), JSON.stringify(f.frais),
-      f.taux_tva, f.acompte, f.conditions, req.params.id]);
+      f.taux_tva, f.acompte, f.conditions, req.params.id, f.client_entite_id]);
   res.redirect(`/factures-vente/${req.params.id}`);
 });
 
@@ -2657,6 +2659,18 @@ app.post('/factures-vente/:id/emettre', requireAuth, async (req, res) => {
         t.ttc, t.tva, numero, f.id, req.session.user.id]);
     await client.query("UPDATE factures_vente SET numero=$1, date=$2, statut='emise', emise_le=NOW(), operation_id=$3 WHERE id=$4",
       [numero, date, op[0].id, f.id]);
+    // Client du groupe : la charge correspondante est créée chez lui (à payer, rapprochée de son virement).
+    if (f.client_entite_id && f.client_entite_id !== f.entite_id) {
+      const { rows: em } = await client.query('SELECT nom FROM entites WHERE id=$1', [f.entite_id]);
+      const { rows: cs } = await client.query("SELECT id FROM categories WHERE nom='Sous-traitance'");
+      const { rows: ch } = await client.query(`INSERT INTO operations (entite_id, date_op, type, categorie_id, libelle, tiers, montant_ttc, tva,
+          notes, numero_facture, reglement, paiement, created_by)
+        VALUES ($1,$2,'depense',$3,$4,$5,$6,$7,$8,$9,'Non réglé','Virement / prélèvement CIC',$10) RETURNING id`,
+        [f.client_entite_id, date, cs[0] ? cs[0].id : null, (f.lignes[0] && f.lignes[0].designation) || `Facture ${numero}`, em[0].nom,
+          t.ttc, t.tva, `Facture intergroupe ${numero} émise par ${em[0].nom} depuis le logiciel`, numero, req.session.user.id]);
+      await client.query('UPDATE factures_vente SET charge_operation_id=$1 WHERE id=$2', [ch[0].id, f.id]);
+    }
+    if (f.devis_id) await client.query("UPDATE devis SET statut='facture', facture_id=$1 WHERE id=$2", [f.id, f.devis_id]);
     await client.query('COMMIT');
     flash(req, `Facture ${numero} émise et enregistrée en recette.`);
   } catch (e) {
@@ -2667,6 +2681,171 @@ app.post('/factures-vente/:id/emettre', requireAuth, async (req, res) => {
   }
   await releves.rapprocher();
   res.redirect(`/factures-vente/${req.params.id}`);
+});
+
+// ---------- prospects et devis ----------
+async function groupe() { return (await pool.query('SELECT id, nom FROM entites ORDER BY nom')).rows; }
+const auteur = (req) => (req.session.user && (req.session.user.nom || req.session.user.email)) || null;
+
+app.get('/prospects', requireAuth, async (req, res) => {
+  const entites = await groupe();
+  const societe = Number(req.query.societe) || null;
+  const statut = req.query.statut || '';
+  const { rows: prospects } = await pool.query(`SELECT p.*, e.nom AS entite,
+      (SELECT texte FROM prospect_commentaires c WHERE c.prospect_id = p.id ORDER BY c.created_at DESC, c.id DESC LIMIT 1) AS dernier
+    FROM prospects p JOIN entites e ON e.id = p.entite_id
+    WHERE ($1::int IS NULL OR p.entite_id = $1) AND ($2 = '' OR p.statut = $2)
+    ORDER BY p.statut IN ('gagne','perdu'), p.prochaine_action NULLS LAST, p.id DESC`, [societe, statut]);
+  let sel = null;
+  if (req.query.p) {
+    const { rows } = await pool.query('SELECT p.*, e.nom AS entite FROM prospects p JOIN entites e ON e.id = p.entite_id WHERE p.id=$1', [req.query.p]);
+    sel = rows[0] || null;
+    if (sel) {
+      sel.commentaires = (await pool.query('SELECT * FROM prospect_commentaires WHERE prospect_id=$1 ORDER BY created_at DESC, id DESC', [sel.id])).rows;
+      sel.devis = (await pool.query('SELECT id, numero, statut FROM devis WHERE prospect_id=$1 ORDER BY id DESC', [sel.id])).rows;
+    }
+  }
+  res.render('prospects', { entites, societe, statut, prospects, sel });
+});
+
+app.post('/prospects', requireAuth, async (req, res) => {
+  const b = req.body || {};
+  const ce = Number(b.client_entite_id) || null;
+  const { rows } = await pool.query(`INSERT INTO prospects (entite_id, nom, contact, email, client_entite_id) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
+    [Number(b.entite_id), (b.nom || '').trim(), (b.contact || '').trim() || null, (b.email || '').trim() || null, ce]);
+  if ((b.texte || '').trim()) await pool.query('INSERT INTO prospect_commentaires (prospect_id, texte, auteur) VALUES ($1,$2,$3)', [rows[0].id, b.texte.trim(), auteur(req)]);
+  res.redirect(`/prospects?p=${rows[0].id}`);
+});
+
+app.post('/prospects/:id', requireAuth, async (req, res) => {
+  const b = req.body || {};
+  await pool.query(`UPDATE prospects SET nom=$1, contact=$2, email=$3, telephone=$4, statut=$5, prochaine_action=$6, prochaine_action_txt=$7 WHERE id=$8`,
+    [(b.nom || '').trim(), b.contact || null, b.email || null, b.telephone || null, b.statut || 'a_contacter', b.prochaine_action || null,
+      b.prochaine_action_txt || null, req.params.id]);
+  res.redirect(`/prospects?p=${req.params.id}`);
+});
+
+app.post('/prospects/:id/commentaire', requireAuth, async (req, res) => {
+  const t = ((req.body || {}).texte || '').trim();
+  if (t) await pool.query('INSERT INTO prospect_commentaires (prospect_id, texte, auteur) VALUES ($1,$2,$3)', [req.params.id, t, auteur(req)]);
+  res.redirect(`/prospects?p=${req.params.id}`);
+});
+
+app.get('/devis', requireAuth, async (req, res) => {
+  const entites = await groupe();
+  const societe = Number(req.query.societe) || null;
+  const { rows: devis } = await pool.query(`SELECT d.*, e.nom AS entite FROM devis d JOIN entites e ON e.id = d.entite_id
+    WHERE ($1::int IS NULL OR d.entite_id = $1) ORDER BY d.statut = 'brouillon' DESC, d.date DESC NULLS FIRST, d.id DESC`, [societe]);
+  devis.forEach((x) => { x.totaux = totauxFacture(x); });
+  res.render('devis_liste', { entites, societe, devis });
+});
+
+const K_DEVIS = { base: '/devis', liste: 'Devis', nom: 'Devis', nouveau: 'Nouveau devis', devis: true };
+async function devisNouveau(entiteId, depart) {
+  const { rows: e } = await pool.query('SELECT * FROM entites WHERE id=$1', [entiteId]);
+  if (!e[0]) return null;
+  return { e: e[0], f: { entite_id: e[0].id, date: new Date().toISOString().slice(0, 10), lignes: [{}], frais: [], taux_tva: 20, acompte: 0,
+    validite_jours: 30, conditions: e[0].facture_conditions || '', ...depart } };
+}
+
+app.get('/devis/nouveau', requireAuth, async (req, res) => {
+  const n = await devisNouveau(req.query.entite, {});
+  if (!n) return res.redirect('/devis');
+  res.render('facture_vente_form', { f: n.f, entite: n.e, clients: await clientsConnus(), groupe: await groupe(), k: K_DEVIS });
+});
+
+app.post('/devis/depuis-prospect/:id', requireAuth, async (req, res) => {
+  const { rows } = await pool.query('SELECT * FROM prospects WHERE id=$1', [req.params.id]);
+  if (!rows[0]) return res.redirect('/prospects');
+  const p = rows[0];
+  const n = await devisNouveau(p.entite_id, { prospect_id: p.id, client_nom: p.nom, client_adresse: p.adresse || '', client_tva: p.tva || '',
+    client_entite_id: p.client_entite_id });
+  res.render('facture_vente_form', { f: n.f, entite: n.e, clients: await clientsConnus(), groupe: await groupe(), k: K_DEVIS });
+});
+
+app.post('/devis', requireAuth, async (req, res) => {
+  const f = factureDepuisForm(req.body || {});
+  const client = await pool.connect();
+  let id;
+  try {
+    await client.query('BEGIN');
+    const { rows: e } = await client.query(
+      'UPDATE entites SET devis_prochain = devis_prochain + 1 WHERE id=$1 RETURNING devis_prefixe, devis_prochain - 1 AS n', [f.entite_id]);
+    const numero = `${e[0].devis_prefixe || 'D-'}${new Date().getFullYear()}-${String(e[0].n).padStart(3, '0')}`;
+    const { rows } = await client.query(`INSERT INTO devis (entite_id, numero, prospect_id, date, validite_jours, client_nom, client_adresse, client_tva,
+        client_entite_id, bon_commande, lignes, frais, taux_tva, acompte, conditions)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
+      [f.entite_id, numero, f.prospect_id, f.date, f.validite_jours, f.client_nom, f.client_adresse, f.client_tva, f.client_entite_id, f.bon_commande,
+        JSON.stringify(f.lignes), JSON.stringify(f.frais), f.taux_tva, f.acompte, f.conditions]);
+    id = rows[0].id;
+    if (f.prospect_id) await client.query("UPDATE prospects SET statut='devis_envoye' WHERE id=$1 AND statut IN ('a_contacter','en_discussion')", [f.prospect_id]);
+    await client.query('COMMIT');
+  } catch (e) { await client.query('ROLLBACK').catch(() => {}); throw e; } finally { client.release(); }
+  flash(req, 'Devis enregistré.');
+  res.redirect(`/devis/${id}`);
+});
+
+async function devisComplet(id) {
+  const { rows } = await pool.query(`SELECT d.*, e.nom AS entite, e.facture_tva_intra, e.facture_mention_tva, e.facture_banque,
+      e.facture_penalites, e.facture_pied, (e.logo IS NOT NULL) AS a_logo, p.nom AS prospect_nom
+    FROM devis d JOIN entites e ON e.id = d.entite_id LEFT JOIN prospects p ON p.id = d.prospect_id WHERE d.id=$1`, [id]);
+  if (rows[0]) rows[0].totaux = totauxFacture(rows[0]);
+  return rows[0];
+}
+
+app.get('/devis/:id', requireAuth, async (req, res) => {
+  const f = await devisComplet(req.params.id);
+  if (!f) return res.redirect('/devis');
+  res.render('facture_vente', { f, impression: req.query.imprimer === '1', k: K_DEVIS });
+});
+
+app.get('/devis/:id/modifier', requireAuth, async (req, res) => {
+  const f = await devisComplet(req.params.id);
+  if (!f || f.statut === 'facture') return res.redirect(`/devis/${req.params.id}`);
+  const { rows: e } = await pool.query('SELECT * FROM entites WHERE id=$1', [f.entite_id]);
+  res.render('facture_vente_form', { f, entite: e[0], clients: await clientsConnus(), groupe: await groupe(), k: K_DEVIS });
+});
+
+app.post('/devis/:id', requireAuth, async (req, res) => {
+  const f = factureDepuisForm(req.body || {});
+  await pool.query(`UPDATE devis SET date=$1, client_nom=$2, client_adresse=$3, client_tva=$4, bon_commande=$5, lignes=$6, frais=$7,
+      taux_tva=$8, acompte=$9, conditions=$10, client_entite_id=$11, validite_jours=$12 WHERE id=$13 AND statut <> 'facture'`,
+    [f.date, f.client_nom, f.client_adresse, f.client_tva, f.bon_commande, JSON.stringify(f.lignes), JSON.stringify(f.frais),
+      f.taux_tva, f.acompte, f.conditions, f.client_entite_id, f.validite_jours, req.params.id]);
+  res.redirect(`/devis/${req.params.id}`);
+});
+
+app.post('/devis/:id/statut', requireAuth, async (req, res) => {
+  const st = (req.body || {}).statut;
+  if (!['brouillon', 'envoye', 'accepte', 'refuse'].includes(st)) return res.redirect(`/devis/${req.params.id}`);
+  const { rows } = await pool.query("UPDATE devis SET statut=$1 WHERE id=$2 AND statut <> 'facture' RETURNING prospect_id", [st, req.params.id]);
+  const p = rows[0] && rows[0].prospect_id;
+  if (p && st === 'accepte') await pool.query("UPDATE prospects SET statut='gagne' WHERE id=$1", [p]);
+  if (p && st === 'refuse') await pool.query("UPDATE prospects SET statut='perdu' WHERE id=$1 AND NOT EXISTS (SELECT 1 FROM devis WHERE prospect_id=$1 AND statut IN ('envoye','accepte','facture'))", [p]);
+  if (p && st === 'envoye') await pool.query("UPDATE prospects SET statut='devis_envoye' WHERE id=$1 AND statut IN ('a_contacter','en_discussion')", [p]);
+  res.redirect(`/devis/${req.params.id}`);
+});
+
+app.post('/devis/:id/supprimer', requireAuth, async (req, res) => {
+  await pool.query("DELETE FROM devis WHERE id=$1 AND statut='brouillon'", [req.params.id]);
+  flash(req, 'Devis supprimé.');
+  res.redirect('/devis');
+});
+
+// Devis → facture brouillon (mêmes client, lignes, TVA et conditions) ; le numéro de facture est attribué à l'émission.
+app.post('/devis/:id/facturer', requireAuth, async (req, res) => {
+  const d = await devisComplet(req.params.id);
+  if (!d) return res.redirect('/devis');
+  if (d.facture_id) return res.redirect(`/factures-vente/${d.facture_id}`);
+  const { rows } = await pool.query(`INSERT INTO factures_vente (entite_id, date, client_nom, client_adresse, client_tva, bon_commande,
+      lignes, frais, taux_tva, acompte, conditions, client_entite_id, devis_id)
+    VALUES ($1, CURRENT_DATE, $2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
+    [d.entite_id, d.client_nom, d.client_adresse, d.client_tva, d.bon_commande, JSON.stringify(d.lignes), JSON.stringify(d.frais),
+      d.taux_tva, d.acompte, d.conditions, d.client_entite_id, d.id]);
+  await pool.query("UPDATE devis SET statut='facture', facture_id=$1 WHERE id=$2", [rows[0].id, d.id]);
+  if (d.prospect_id) await pool.query("UPDATE prospects SET statut='gagne' WHERE id=$1", [d.prospect_id]);
+  flash(req, `Facture brouillon créée depuis le devis ${d.numero}. Vérifiez-la puis émettez-la.`);
+  res.redirect(`/factures-vente/${rows[0].id}`);
 });
 
 app.get('/entites/:id/logo', requireAuth, async (req, res) => {

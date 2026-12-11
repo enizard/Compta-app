@@ -1,0 +1,26 @@
+<%- include('partials/header') %>
+<%- include('partials/ventes_nav', { onglet: 'devis' }) %>
+<% const ST = { brouillon: 'Brouillon', envoye: 'Envoyé', accepte: 'Accepté', refuse: 'Refusé', facture: 'Facturé' }; %>
+<form method="get" action="/devis/nouveau" class="inline">
+  <select name="entite" required><option value="">Société émettrice…</option><% entites.forEach(e => { %><option value="<%= e.id %>" <%= societe === e.id ? 'selected' : '' %>><%= e.nom %></option><% }) %></select>
+  <button>+ Nouveau devis</button>
+</form>
+<% if (!devis.length) { %><p class="muted">Aucun devis pour l'instant.</p><% } else { %>
+<div style="overflow-x:auto"><table>
+  <thead><tr><th>N°</th><th>Date</th><th>Émetteur</th><th>Client</th><th>Objet</th><th class="r">Total TTC</th><th>Statut</th></tr></thead>
+  <tbody>
+  <% devis.forEach(x => { %>
+    <tr class="cliquable" onclick="location.href='/devis/<%= x.id %>'">
+      <td><strong><%= x.numero %></strong></td>
+      <td><%= x.date ? new Date(x.date).toLocaleDateString('fr-FR') : '' %></td>
+      <td><%= x.entite %></td>
+      <td><%= x.client_nom %><% if (x.client_entite_id) { %><span class="badge-ig">Intergroupe</span><% } %></td>
+      <td><small><%= (x.lignes[0] || {}).designation || '' %></small></td>
+      <td class="r"><%= fmt(x.totaux.ttc) %></td>
+      <td><span class="badge-statut <%= x.statut %>"><%= ST[x.statut] || x.statut %></span></td>
+    </tr>
+  <% }) %>
+  </tbody>
+</table></div>
+<% } %>
+<%- include('partials/footer') %>

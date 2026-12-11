@@ -1,8 +1,25 @@
-<% const t = f.totaux, m = (x) => x ? fmt(x) : '-', d = f.date ? new Date(f.date).toLocaleDateString('fr-FR') : '';
+<% const K = typeof k !== 'undefined' ? k : { devis: false }; const ST = { brouillon: 'Brouillon', envoye: 'Envoyé', accepte: 'Accepté', refuse: 'Refusé', facture: 'Facturé' };
+   const t = f.totaux, m = (x) => x ? fmt(x) : '-', d = f.date ? new Date(f.date).toLocaleDateString('fr-FR') : '';
    const br = (s) => (s || '').split('\n'); %>
 <% if (!impression) { %><%- include('partials/header') %>
+<% if (K.devis) { %>
 <div class="head">
-  <h1><a href="/factures-vente" class="muted">Factures de ventes</a> › <%= f.numero ? 'Facture ' + f.numero : 'Brouillon' %> — <%= f.entite %></h1>
+  <h1><a href="/devis" class="muted">Devis</a> › <%= f.numero %> — <%= f.entite %> <span class="badge-statut <%= f.statut %>"><%= ST[f.statut] %></span></h1>
+  <span>
+    <% if (f.statut !== 'facture') { %><a class="button secondary" href="/devis/<%= f.id %>/modifier">Modifier</a><% } %>
+    <a class="button secondary" href="/devis/<%= f.id %>?imprimer=1" target="_blank">Imprimer / PDF</a>
+    <% if (['brouillon'].includes(f.statut)) { %><form method="post" action="/devis/<%= f.id %>/statut" class="inline"><input type="hidden" name="statut" value="envoye"><button class="secondary">Marquer envoyé</button></form><% } %>
+    <% if (['brouillon', 'envoye'].includes(f.statut)) { %><form method="post" action="/devis/<%= f.id %>/statut" class="inline"><input type="hidden" name="statut" value="accepte"><button class="secondary">Marquer accepté</button></form>
+      <form method="post" action="/devis/<%= f.id %>/statut" class="inline"><input type="hidden" name="statut" value="refuse"><button class="secondary">Refusé</button></form><% } %>
+    <% if (f.statut === 'facture' && f.facture_id) { %><a class="button" href="/factures-vente/<%= f.facture_id %>">Voir la facture</a>
+    <% } else if (f.statut !== 'refuse') { %><form method="post" action="/devis/<%= f.id %>/facturer" class="inline"><button>Transformer en facture →</button></form><% } %>
+    <% if (f.statut === 'brouillon') { %><form method="post" action="/devis/<%= f.id %>/supprimer" class="inline" onsubmit="return confirm('Supprimer ce devis ?')"><button class="secondary">Supprimer</button></form><% } %>
+  </span>
+</div>
+<% if (f.prospect_id) { %><p class="muted">Prospect : <a href="/prospects?p=<%= f.prospect_id %>"><%= f.prospect_nom %></a></p><% } %>
+<% } else { %>
+<div class="head">
+  <h1><a href="/factures-vente" class="muted">Factures</a> › <%= f.numero ? 'Facture ' + f.numero : 'Brouillon' %> — <%= f.entite %></h1>
   <span>
     <% if (f.statut === 'brouillon') { %>
       <a class="button secondary" href="/factures-vente/<%= f.id %>/modifier">Modifier</a>
@@ -14,16 +31,19 @@
     <% } %>
   </span>
 </div>
+<% if (f.devis_id) { %><p class="muted">Créée depuis le devis <a href="/devis/<%= f.devis_id %>"><%= f.devis_numero %></a></p><% } %>
+<% if (f.charge_operation_id) { %><p class="muted">Intergroupe : charge créée chez le client, <a href="/operations/<%= f.charge_operation_id %>/edit">opération <%= f.charge_operation_id %></a>.</p><% } %>
+<% } %>
 <link rel="stylesheet" href="/static/facture.css">
 <div class="fv-apercu">
-<% } else { %><!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>Facture <%= f.numero %> — <%= f.entite %></title><link rel="stylesheet" href="/static/facture.css"></head><body onload="window.print()"><% } %>
+<% } else { %><!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title><%= K.devis ? 'Devis' : 'Facture' %> <%= f.numero %> — <%= f.entite %></title><link rel="stylesheet" href="/static/facture.css"></head><body onload="window.print()"><% } %>
 <div class="fv">
   <div class="fv-logo"><% if (f.a_logo) { %><img src="/entites/<%= f.entite_id %>/logo" alt="<%= f.entite %>"><% } else { %><strong class="fv-nom"><%= f.entite %></strong><% } %></div>
   <div class="fv-entete">
     <div class="fv-boite">
-      <strong>FACTURE<%= f.statut === 'brouillon' ? ' (brouillon)' : '' %></strong><br>
+      <strong><%= K.devis ? 'DEVIS' : 'FACTURE' %><%= !K.devis && f.statut === 'brouillon' ? ' (brouillon)' : '' %></strong><br>
       N° : <%= f.numero || '—' %><br>
-      Date : <%= d %>
+      Date : <%= d %><% if (K.devis) { %><br>Valable <%= f.validite_jours %> jours<% } %>
       <% if (f.bon_commande) { %><br>Bon de commande : <%= f.bon_commande %><% } %>
     </div>
     <div class="fv-boite"><%= f.client_nom %><% br(f.client_adresse).forEach(x => { %><br><%= x %><% }) %><% if (f.client_tva) { %><br>TVA intracommunautaire <%= f.client_tva %><% } %></div>
@@ -52,7 +72,7 @@
     <tr><td>NOTES DE FRAIS TTC</td><td class="r"><%= m(t.frais) %></td></tr>
     <tr class="fv-sep"><td>TOTAL TTC</td><td class="r"><%= fmt(t.ttc) %></td></tr>
     <tr><td>Acompte</td><td class="r"><%= m(t.acompte) %></td></tr>
-    <tr class="fv-apayer"><td>TOTAL à payer</td><td class="r"><%= fmt(t.aPayer) %></td></tr>
+    <tr class="fv-apayer"><td><%= K.devis ? 'TOTAL' : 'TOTAL à payer' %></td><td class="r"><%= fmt(t.aPayer) %></td></tr>
   </table>
 
   <div class="fv-cadre"><span>Conditions de règlement :</span><span><%= f.conditions || '' %></span></div>

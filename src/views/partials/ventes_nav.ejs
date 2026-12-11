@@ -1,0 +1,13 @@
+<div class="head">
+  <h1>Ventes</h1>
+  <nav class="onglets-ventes" aria-label="Étapes de vente">
+    <a class="<%= onglet === 'prospects' ? 'actif' : '' %>" href="/prospects<%= societe ? '?societe=' + societe : '' %>">Prospects</a>
+    <a class="<%= onglet === 'devis' ? 'actif' : '' %>" href="/devis<%= societe ? '?societe=' + societe : '' %>">Devis</a>
+    <a class="<%= onglet === 'factures' ? 'actif' : '' %>" href="/factures-vente<%= societe ? '?societe=' + societe : '' %>">Factures</a>
+  </nav>
+</div>
+<div class="barre-outils">
+  Société :
+  <a class="<%= !societe ? 'actif' : '' %>" href="?">Toutes</a>
+  <% entites.forEach(e => { %> · <a class="<%= societe === e.id ? 'actif' : '' %>" href="?societe=<%= e.id %>"><%= e.nom %></a><% }) %>
+</div>

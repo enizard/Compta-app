@@ -1,0 +1,67 @@
+<%- include('partials/header') %>
+<%- include('partials/ventes_nav', { onglet: 'prospects' }) %>
+<% const STATUTS = { a_contacter: 'À contacter', en_discussion: 'En discussion', devis_envoye: 'Devis envoyé', gagne: 'Gagné', perdu: 'Perdu' };
+   const d = (x) => x ? new Date(x).toLocaleDateString('fr-FR') : ''; %>
+<div class="prospects-grille">
+  <section class="liste">
+    <div class="barre-outils">
+      Statut :
+      <a class="<%= !statut ? 'actif' : '' %>" href="?<%= societe ? 'societe=' + societe : '' %>">Tous</a>
+      <% Object.entries(STATUTS).forEach(([k, v]) => { %> · <a class="<%= statut === k ? 'actif' : '' %>" href="?statut=<%= k %><%= societe ? '&societe=' + societe : '' %>"><%= v %></a><% }) %>
+    </div>
+    <% if (!prospects.length) { %><p class="muted">Aucun prospect.</p><% } else { %>
+    <div style="overflow-x:auto"><table>
+      <thead><tr><th>Prospect</th><th>Société émettrice</th><th>Statut</th><th>Dernier commentaire</th><th>Prochaine action</th></tr></thead>
+      <tbody>
+      <% prospects.forEach(p => { %>
+        <tr class="cliquable<%= sel && sel.id === p.id ? ' selection' : '' %>" onclick="location.href='/prospects?p=<%= p.id %><%= societe ? '&societe=' + societe : '' %><%= statut ? '&statut=' + statut : '' %>'">
+          <td><strong><%= p.nom %></strong><% if (p.client_entite_id) { %><span class="badge-ig">Intergroupe</span><% } %><br><small class="muted"><%= p.contact || '' %></small></td>
+          <td><%= p.entite %></td>
+          <td><span class="badge-statut <%= p.statut %>"><%= STATUTS[p.statut] || p.statut %></span></td>
+          <td><small><%= p.dernier || '' %></small></td>
+          <td class="nowrap"><%= d(p.prochaine_action) %><% if (p.prochaine_action_txt) { %> — <%= p.prochaine_action_txt %><% } %></td>
+        </tr>
+      <% }) %>
+      </tbody>
+    </table></div>
+    <% } %>
+  </section>
+
+  <aside class="card">
+    <% if (sel) { %>
+      <small class="muted">Prospect sélectionné · <%= sel.entite %></small>
+      <form method="post" action="/prospects/<%= sel.id %>">
+        <label>Nom<input name="nom" value="<%= sel.nom %>" required></label>
+        <label>Contact<input name="contact" value="<%= sel.contact || '' %>"></label>
+        <label>Email<input name="email" type="email" value="<%= sel.email || '' %>"></label>
+        <label>Téléphone<input name="telephone" value="<%= sel.telephone || '' %>"></label>
+        <label>Statut<select name="statut"><% Object.entries(STATUTS).forEach(([k, v]) => { %><option value="<%= k %>" <%= sel.statut === k ? 'selected' : '' %>><%= v %></option><% }) %></select></label>
+        <label>Prochaine action le<input type="date" name="prochaine_action" value="<%= sel.prochaine_action ? new Date(sel.prochaine_action).toISOString().slice(0, 10) : '' %>"></label>
+        <label>Action<input name="prochaine_action_txt" value="<%= sel.prochaine_action_txt || '' %>" placeholder="ex. relance, envoyer tarif"></label>
+        <button class="secondary">Enregistrer</button>
+      </form>
+      <h3>Commentaires</h3>
+      <form method="post" action="/prospects/<%= sel.id %>/commentaire">
+        <label>Ajouter un commentaire<textarea name="texte" rows="3" required placeholder="Appel, relance, besoin exprimé…"></textarea></label>
+        <button class="secondary">Ajouter</button>
+      </form>
+      <% sel.commentaires.forEach(c => { %>
+        <div class="commentaire"><small class="muted"><%= new Date(c.created_at).toLocaleDateString('fr-FR') %> · <%= c.auteur || '' %></small><div><%= c.texte %></div></div>
+      <% }) %>
+      <% if (sel.devis.length) { %><h3>Devis</h3><% sel.devis.forEach(x => { %><div><a href="/devis/<%= x.id %>"><%= x.numero || 'Brouillon' %></a> <span class="badge-statut <%= x.statut %>"><%= x.statut %></span></div><% }) %><% } %>
+      <form method="post" action="/devis/depuis-prospect/<%= sel.id %>" style="margin-top:12px"><button>Créer un devis →</button></form>
+    <% } else { %>
+      <h3>Nouveau prospect</h3>
+      <form method="post" action="/prospects">
+        <label>Société émettrice<select name="entite_id" required><option value="">…</option><% entites.forEach(e => { %><option value="<%= e.id %>" <%= societe === e.id ? 'selected' : '' %>><%= e.nom %></option><% }) %></select></label>
+        <label>Nom du prospect<input name="nom" required></label>
+        <label>Société du groupe (si client interne)<select name="client_entite_id"><option value="">— client externe —</option><% entites.forEach(e => { %><option value="<%= e.id %>"><%= e.nom %></option><% }) %></select></label>
+        <label>Contact<input name="contact"></label>
+        <label>Email<input name="email" type="email"></label>
+        <label>Premier commentaire<textarea name="texte" rows="3"></textarea></label>
+        <button>Créer</button>
+      </form>
+    <% } %>
+  </aside>
+</div>
+<%- include('partials/footer') %>

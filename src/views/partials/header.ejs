@@ -13,7 +13,7 @@
 <nav class="top">
   <a class="brand" href="/">Compta</a>
   <button type="button" class="menu-toggle" aria-label="Menu" onclick="this.parentElement.classList.toggle('ouvert')">☰</button>
-  <a href="/factures-vente">Factures de ventes</a>
+  <a href="/factures-vente">Ventes</a>
   <a href="/operations">Achats</a>
   <a href="/depots">Dépôts</a>
   <a href="/rapprochement">Relevés</a>
@@ -35,7 +35,7 @@
   // Entrée du menu correspondant à la page affichée.
   document.querySelectorAll('nav.top a:not(.brand)').forEach((a) => {
     const p = a.getAttribute('href');
-    if (location.pathname === p || location.pathname.startsWith(p + '/')) a.classList.add('actif');
+    if (location.pathname === p || location.pathname.startsWith(p + '/') || (p === '/factures-vente' && /^\/(prospects|devis)(\/|$)/.test(location.pathname))) a.classList.add('actif');
   });
 </script>
 <% } %>

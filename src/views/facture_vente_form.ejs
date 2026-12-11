@@ -1,10 +1,14 @@
+<% const K = typeof k !== 'undefined' ? k : { base: '/factures-vente', liste: 'Factures de ventes', nom: 'Facture', nouveau: 'Nouvelle facture', devis: false }; %>
 <%- include('partials/header') %>
-<div class="head"><h1><a href="/factures-vente" class="muted">Factures de ventes</a> › <%= f.id ? 'Modifier le brouillon' : 'Nouvelle facture' %> — <%= entite.nom %></h1></div>
-<form method="post" action="/factures-vente<%= f.id ? '/' + f.id : '' %>" class="card">
+<div class="head"><h1><a href="<%= K.devis ? '/devis' : '/factures-vente' %>" class="muted"><%= K.liste %></a> › <%= f.id ? 'Modifier ' + (K.devis ? 'le devis ' + (f.numero || '') : 'le brouillon') : K.nouveau %> — <%= entite.nom %></h1></div>
+<form method="post" action="<%= K.base %><%= f.id ? '/' + f.id : '' %>" class="card">
+  <% if (f.prospect_id) { %><input type="hidden" name="prospect_id" value="<%= f.prospect_id %>"><% } %>
   <input type="hidden" name="entite_id" value="<%= entite.id %>">
-  <fieldset><legend>Facture</legend>
+  <fieldset><legend><%= K.nom %></legend>
     <div class="grid">
-      <label>Numéro<input value="Attribué à l'émission (prochain : <%= (entite.facture_prefixe || '') + entite.facture_prochain %>)" disabled></label>
+      <% if (K.devis) { %><label>Numéro<input value="<%= f.numero || ('Attribué à l\'enregistrement (prochain : ' + (entite.devis_prefixe || '') + entite.devis_prochain + ')') %>" disabled></label>
+      <label>Validité (jours)<input name="validite_jours" inputmode="numeric" value="<%= f.validite_jours || 30 %>"></label>
+      <% } else { %><label>Numéro<input value="Attribué à l'émission (prochain : <%= (entite.facture_prefixe || '') + entite.facture_prochain %>)" disabled></label><% } %>
       <label>Date<input type="date" name="date" value="<%= f.date ? (f.date instanceof Date ? f.date.toISOString().slice(0, 10) : f.date) : '' %>"></label>
       <label>Bon de commande<input name="bon_commande" value="<%= f.bon_commande || '' %>" placeholder="facultatif"></label>
     </div>
@@ -12,6 +16,7 @@
   <fieldset><legend>Client</legend>
     <div class="grid">
       <label>Nom<input name="client_nom" list="clients" value="<%= f.client_nom || '' %>" required onchange="remplirClient(this.value)"></label>
+      <label>Société du groupe (intergroupe)<select name="client_entite_id"><option value="">— client externe —</option><% (typeof groupe !== 'undefined' ? groupe : []).filter(g => g.id !== entite.id).forEach(g => { %><option value="<%= g.id %>" <%= Number(f.client_entite_id) === g.id ? 'selected' : '' %>><%= g.nom %></option><% }) %></select></label>
       <label>N° TVA intracommunautaire<input name="client_tva" value="<%= f.client_tva || '' %>" placeholder="facultatif"></label>
       <label class="wide">Adresse<textarea name="client_adresse" rows="3"><%= f.client_adresse || '' %></textarea></label>
     </div>
@@ -37,7 +42,7 @@
     </div>
     <p id="totaux" class="muted"></p>
   </fieldset>
-  <button>Enregistrer le brouillon</button>
+  <button><%= K.devis ? 'Enregistrer le devis' : 'Enregistrer le brouillon' %></button>
 </form>
 <script>
   const CLIENTS = <%- JSON.stringify(clients).replace(/</g, '\\u003c') %>;

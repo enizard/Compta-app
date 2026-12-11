@@ -311,6 +311,29 @@ async function init() {
       WHERE nom <> 'Simple and New'`);
     await pool.query("INSERT INTO app_config (cle, valeur) VALUES ('factures_san', '1') ON CONFLICT DO NOTHING");
   }
+  // Ventes : prospects (avec commentaires) → devis → facture. Numérotation des devis propre à chaque société.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS prospects (
+      id SERIAL PRIMARY KEY, entite_id INTEGER NOT NULL REFERENCES entites(id), nom TEXT NOT NULL, contact TEXT, email TEXT, telephone TEXT,
+      adresse TEXT, tva TEXT, client_entite_id INTEGER REFERENCES entites(id), statut TEXT NOT NULL DEFAULT 'a_contacter',
+      prochaine_action DATE, prochaine_action_txt TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+    CREATE TABLE IF NOT EXISTS prospect_commentaires (
+      id SERIAL PRIMARY KEY, prospect_id INTEGER NOT NULL REFERENCES prospects(id) ON DELETE CASCADE, texte TEXT NOT NULL,
+      auteur TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+    CREATE TABLE IF NOT EXISTS devis (
+      id SERIAL PRIMARY KEY, entite_id INTEGER NOT NULL REFERENCES entites(id), numero TEXT, prospect_id INTEGER REFERENCES prospects(id) ON DELETE SET NULL,
+      date DATE, validite_jours INTEGER NOT NULL DEFAULT 30, client_nom TEXT, client_adresse TEXT, client_tva TEXT, client_entite_id INTEGER REFERENCES entites(id),
+      bon_commande TEXT, lignes JSONB NOT NULL DEFAULT '[]', frais JSONB NOT NULL DEFAULT '[]', taux_tva NUMERIC(5,2) NOT NULL DEFAULT 20,
+      acompte NUMERIC(12,2) NOT NULL DEFAULT 0, conditions TEXT, statut TEXT NOT NULL DEFAULT 'brouillon', facture_id INTEGER,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), UNIQUE (entite_id, numero));
+    ALTER TABLE entites ADD COLUMN IF NOT EXISTS devis_prefixe TEXT;
+    ALTER TABLE entites ADD COLUMN IF NOT EXISTS devis_prochain INTEGER NOT NULL DEFAULT 1;
+    ALTER TABLE factures_vente ADD COLUMN IF NOT EXISTS devis_id INTEGER;
+    ALTER TABLE factures_vente ADD COLUMN IF NOT EXISTS client_entite_id INTEGER;
+    ALTER TABLE factures_vente ADD COLUMN IF NOT EXISTS charge_operation_id INTEGER;
+  `);
+  await pool.query(`UPDATE entites SET devis_prefixe = 'D-' || CASE nom WHEN 'Simple and New' THEN 'SAN' WHEN 'SCI E NIZARD' THEN 'SCI' WHEN 'Memmi' THEN 'MEM'
+      ELSE upper(nom) END || '-' WHERE devis_prefixe IS NULL`);
   // Virements Stripe reçus : comptés en revenus automatiquement.
   await pool.query(`UPDATE fournisseurs SET encaissement_auto = TRUE WHERE cle ~ '(^| )stripe( |$)' AND NOT encaissement_auto`);
   // « Sans facture » fusionné dans « Rien à faire ».

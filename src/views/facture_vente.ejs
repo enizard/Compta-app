@@ -34,56 +34,72 @@
 <% if (f.devis_id) { %><p class="muted">Créée depuis le devis <a href="/devis/<%= f.devis_id %>"><%= f.devis_numero %></a></p><% } %>
 <% if (f.charge_operation_id) { %><p class="muted">Intergroupe : charge créée chez le client, <a href="/operations/<%= f.charge_operation_id %>/edit">opération <%= f.charge_operation_id %></a>.</p><% } %>
 <% } %>
-<link rel="stylesheet" href="/static/facture.css">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;600;700&display=swap" rel="stylesheet"><link rel="stylesheet" href="/static/facture.css">
 <div class="fv-apercu">
-<% } else { %><!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title><%= K.devis ? 'Devis' : 'Facture' %> <%= f.numero %> — <%= f.entite %></title><link rel="stylesheet" href="/static/facture.css"></head><body onload="window.print()"><% } %>
-<div class="fv">
-  <div class="fv-logo"><% if (f.a_logo) { %><img src="/entites/<%= f.entite_id %>/logo" alt="<%= f.entite %>"><% } else { %><strong class="fv-nom"><%= f.entite %></strong><% } %></div>
-  <div class="fv-entete">
-    <div class="fv-boite">
-      <strong><%= K.devis ? 'DEVIS' : 'FACTURE' %><%= !K.devis && f.statut === 'brouillon' ? ' (brouillon)' : '' %></strong><br>
-      N° : <%= f.numero || '—' %><br>
-      Date : <%= d %><% if (K.devis) { %><br>Valable <%= f.validite_jours %> jours<% } %>
-      <% if (f.bon_commande) { %><br>Bon de commande : <%= f.bon_commande %><% } %>
+<% } else { %><!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title><%= K.devis ? 'Devis' : 'Facture' %> <%= f.numero %> — <%= f.entite %></title><link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;600;700&display=swap" rel="stylesheet"><link rel="stylesheet" href="/static/facture.css"></head><body onload="window.print()"><% } %>
+<div class="fa">
+  <div class="fa-haut">
+    <div class="fa-logo"><% if (f.a_logo) { %><img src="/entites/<%= f.entite_id %>/logo" alt="<%= f.entite %>"><% } else { %><strong class="fa-nom"><%= f.entite %></strong><% } %></div>
+    <div class="fa-ref">
+      <div class="fa-type"><%= K.devis ? 'Devis' : 'Facture' %><%= !K.devis && f.statut === 'brouillon' ? ' (brouillon)' : '' %></div>
+      <div class="fa-num"><%= f.numero || '—' %></div>
+      <div class="fa-doux"><%= f.date ? new Date(f.date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) : '' %><% if (K.devis) { %> · valable <%= f.validite_jours %> jours<% } %></div>
+      <% if (f.bon_commande) { %><div class="fa-doux">Bon de commande : <%= f.bon_commande %></div><% } %>
     </div>
-    <div class="fv-boite"><%= f.client_nom %><% br(f.client_adresse).forEach(x => { %><br><%= x %><% }) %><% if (f.client_tva) { %><br>TVA intracommunautaire <%= f.client_tva %><% } %></div>
   </div>
 
-  <% if (f.titre) { %><h1 class="fv-titre"><%= f.titre %></h1><% } %>
-  <h3>1. PRESTATION</h3>
-  <table class="fv-t">
-    <tr class="fv-th"><th>Phases</th><th class="r">Montant [€HT]</th></tr>
-    <% f.lignes.forEach(l => { %><tr><td class="fv-ind"><%= l.designation %></td><td class="r"><%= fmt(l.montant) %></td></tr><% }) %>
-    <tr class="fv-tot"><td class="r">TOTAL PRESTATION</td><td class="r"><%= fmt(t.ht) %></td></tr>
+  <% if (f.titre) { %><h1 class="fa-titre"><%= f.titre %></h1><% } %>
+
+  <div class="fa-parties">
+    <div class="fa-carte">
+      <div class="fa-etiq"><%= K.devis ? 'Proposé par' : 'Émise par' %></div>
+      <strong><%= f.entite %></strong>
+      <% if (f.facture_tva_intra) { %><br>TVA <%= f.facture_tva_intra %><% } %>
+    </div>
+    <div class="fa-carte">
+      <div class="fa-etiq"><%= K.devis ? 'Pour' : 'Client' %></div>
+      <strong><%= f.client_nom %></strong><% br(f.client_adresse).forEach(x => { %><% if (x) { %><br><%= x %><% } %><% }) %>
+      <% if (f.client_tva) { %><br>TVA <%= f.client_tva %><% } %>
+    </div>
+  </div>
+
+  <table class="fa-t">
+    <thead><tr><th>Prestation</th><th class="r">Montant HT</th></tr></thead>
+    <tbody>
+      <% f.lignes.forEach(l => { %><tr><td><strong><%= l.designation %></strong></td><td class="r"><%= fmt(l.montant) %></td></tr><% }) %>
+      <% if (f.frais.length) { %>
+        <tr class="fa-sous"><td colspan="2">Frais (montants TTC)</td></tr>
+        <% f.frais.forEach(l => { %><tr><td><%= l.designation %></td><td class="r"><%= fmt(l.montant) %></td></tr><% }) %>
+      <% } %>
+    </tbody>
   </table>
 
-  <h3>2. FRAIS</h3>
-  <table class="fv-t">
-    <tr class="fv-th"><th class="fv-milieu">DESIGNATION</th><th class="r">Montant [€TTC]</th></tr>
-    <% if (!f.frais.length) { %><tr><td>Tous frais inclus</td><td class="r">-</td></tr><% } %>
-    <% f.frais.forEach(l => { %><tr><td><%= l.designation %></td><td class="r"><%= fmt(l.montant) %></td></tr><% }) %>
-  </table>
+  <div class="fa-totaux">
+    <div><span>Total HT</span><span><%= fmt(t.ht) %></span></div>
+    <div class="fa-doux"><span>TVA <%= String(Number(f.taux_tva)).replace('.', ',') %> %</span><span><%= fmt(t.tva) %></span></div>
+    <% if (t.frais) { %><div class="fa-doux"><span>Frais TTC</span><span><%= fmt(t.frais) %></span></div><% } %>
+    <div class="fa-bande"><span>Total TTC</span><span><%= fmt(t.ttc) %></span></div>
+    <% if (t.acompte) { %><div class="fa-doux"><span>Acompte versé</span><span>− <%= fmt(t.acompte) %></span></div>
+      <div><strong>Reste à payer</strong><strong><%= fmt(t.aPayer) %></strong></div><% } %>
+  </div>
 
-  <h3>TOTAL</h3>
-  <table class="fv-t fv-total">
-    <tr class="fv-th"><th>DESIGNATION</th><th class="r">Montant [€]</th></tr>
-    <tr><td>TOTAL PRESTATION HT</td><td class="r"><%= fmt(t.ht) %></td></tr>
-    <tr><td>TVA <%= String(Number(f.taux_tva)).replace('.', ',') %>%</td><td class="r"><%= fmt(t.tva) %></td></tr>
-    <tr class="fv-sep"><td>TOTAL PRESTATION TTC</td><td class="r"><%= fmt(t.ttcPrestation) %></td></tr>
-    <tr><td>NOTES DE FRAIS TTC</td><td class="r"><%= m(t.frais) %></td></tr>
-    <tr class="fv-sep"><td>TOTAL TTC</td><td class="r"><%= fmt(t.ttc) %></td></tr>
-    <tr><td>Acompte</td><td class="r"><%= m(t.acompte) %></td></tr>
-    <tr class="fv-apayer"><td><%= K.devis ? 'TOTAL' : 'TOTAL à payer' %></td><td class="r"><%= fmt(t.aPayer) %></td></tr>
-  </table>
-
-  <div class="fv-cadre"><span>Conditions de règlement :</span><span><%= f.conditions || '' %></span></div>
-  <% if (f.facture_tva_intra || f.facture_mention_tva) { %>
-  <div class="fv-cadre"><span><strong>TVA intracommunautaire <%= f.entite %> :</strong><% if (f.facture_mention_tva) { %><br><%= f.facture_mention_tva %><% } %></span><span><%= f.facture_tva_intra || '' %></span></div>
+  <% if (K.devis) { %>
+  <div class="fa-encadre">
+    <div class="fa-encadre-txt"><strong>Pour accepter ce devis</strong><br>Répondez simplement à l'email d'envoi, ou retournez ce devis signé avec la mention « Bon pour accord ». Nous démarrons dès réception.</div>
+    <div class="fa-signature">Date et signature</div>
+  </div>
+  <% } else if (f.facture_banque) { %>
+  <div class="fa-encadre">
+    <div class="fa-encadre-txt"><strong>Règlement par virement</strong><br><% br(f.facture_banque).forEach((x, i) => { %><%= i ? '' : '' %><%= x %><br><% }) %></div>
+  </div>
   <% } %>
-  <% if (f.facture_banque) { %>
-  <div class="fv-cadre"><span>Références Bancaires :</span><span><% br(f.facture_banque).forEach((x, i) => { %><%= i ? '' : '' %><% if (i) { %><br><em><%= x %></em><% } else { %><%= x %><% } %><% }) %></span></div>
-  <% } %>
-  <% if (f.facture_penalites) { %><p class="fv-penal"><% br(f.facture_penalites).forEach((x, i) => { %><%= x %><br><% }) %></p><% } %>
-  <% if (f.facture_pied) { %><p class="fv-pied"><% br(f.facture_pied).forEach(x => { %><%= x %><br><% }) %></p><% } %>
+
+  <div class="fa-cond">
+    <% if (f.conditions) { %>Conditions de règlement : <%= f.conditions %>.<% } %>
+    <% if (f.facture_mention_tva) { %> <%= f.facture_mention_tva %>.<% } %>
+    <% if (f.facture_penalites) { %><br><% br(f.facture_penalites).forEach(x => { %><%= x %> <% }) %><% } %>
+  </div>
+
+  <% if (f.facture_pied) { %><div class="fa-pied"><% br(f.facture_pied).forEach(x => { %><%= x %><br><% }) %></div><% } %>
 </div>
 <% if (!impression) { %></div><%- include('partials/footer') %><% } else { %></body></html><% } %>

@@ -27,3 +27,35 @@
 .fv-t td { vertical-align: top; }
 .fv-t tr:has(.fv-ind) td.r { padding-top: 3mm; }
 .fv-titre { font-size: 20pt; font-weight: 300; margin: 2mm 0 4mm; line-height: 1.2; }
+
+/* Modèle « A » : devis et factures (Montserrat, gris clair, bandeau vert-bleu) */
+.fa { width: 180mm; margin: 0 auto; font-family: Montserrat, Arial, sans-serif; font-size: 8.5pt; line-height: 1.5; color: #1d1d1b; display: flex; flex-direction: column; gap: 6.5mm; }
+.fa-haut { display: flex; justify-content: space-between; align-items: flex-start; gap: 10mm; }
+.fa-logo img { width: 61mm; height: auto; display: block; }
+.fa-nom { font-size: 18pt; letter-spacing: 2px; }
+.fa-ref { text-align: right; }
+.fa-type { font-size: 7.5pt; letter-spacing: 2px; text-transform: uppercase; color: #6b6b68; }
+.fa-num { font-size: 15pt; font-weight: 700; }
+.fa-doux { color: #6b6b68; }
+.fa-titre { margin: 0; font-size: 22pt; font-weight: 300; line-height: 1.2; }
+.fa-parties { display: grid; grid-template-columns: 1fr 1fr; gap: 4mm; }
+.fa-carte { background: #f5f4f0; border-radius: 2.5mm; padding: 3.5mm 4mm; }
+.fa-etiq { font-size: 6.8pt; letter-spacing: 1.5px; text-transform: uppercase; color: #6b6b68; margin-bottom: 1mm; }
+.fa-t { width: 100%; border-collapse: collapse; font-size: 8.5pt; }
+.fa-t th { text-align: left; padding: 2.5mm 0; border-bottom: 2px solid #1d1d1b; font-weight: 600; background: none; }
+.fa-t td { padding: 3mm 0; border-bottom: 1px solid #e4e2dc; vertical-align: top; }
+.fa-t .r { text-align: right; width: 35mm; }
+.fa-sous td { font-size: 7pt; letter-spacing: 1.5px; text-transform: uppercase; color: #6b6b68; padding-top: 4mm; }
+.fa-totaux { align-self: flex-end; width: 80mm; display: flex; flex-direction: column; gap: 1.5mm; font-size: 9pt; }
+.fa-totaux > div { display: flex; justify-content: space-between; }
+.fa-bande { align-items: center; background: #1f6f6b; color: #fff; border-radius: 2.5mm; padding: 3mm 4mm; margin-top: 1.5mm; font-weight: 600; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.fa-bande span:last-child { font-size: 14pt; font-weight: 700; }
+.fa-encadre { border: 1px solid #cfe3e1; background: #f1f8f7; border-radius: 2.5mm; padding: 4mm 4.5mm; display: flex; gap: 6mm; align-items: flex-start; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.fa-encadre-txt { flex: 1; }
+.fa-encadre-txt strong { font-size: 10pt; }
+.fa-signature { width: 50mm; height: 19mm; border: 1px dashed #8fb9b5; border-radius: 2mm; padding: 2mm; box-sizing: border-box; color: #5d8784; font-size: 7.5pt; }
+.fa-cond { color: #4a4a47; font-size: 7.5pt; }
+.fa-pied { border-top: 1px solid #e4e2dc; padding-top: 2.5mm; font-size: 6.8pt; color: #6b6b68; text-align: center; }
+.fa-carte, .fa-t th { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.fa-t th, .fa-t td, .fa-t tr { background: transparent !important; }
+table.fa-t { background: transparent !important; border: 0 !important; border-radius: 0; }

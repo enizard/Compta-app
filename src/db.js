@@ -311,6 +311,13 @@ async function init() {
       WHERE nom <> 'Simple and New'`);
     await pool.query("INSERT INTO app_config (cle, valeur) VALUES ('factures_san', '1') ON CONFLICT DO NOTHING");
   }
+  // Logo Simple and New aux proportions du site internet (l'ancien fichier était écrasé horizontalement).
+  if (!(await pool.query("SELECT 1 FROM app_config WHERE cle='logo_san_2'")).rows[0]) {
+    const fs = require('fs'), path = require('path');
+    await pool.query("UPDATE entites SET logo=$1, logo_type='image/png' WHERE nom='Simple and New'",
+      [fs.readFileSync(path.join(__dirname, 'public', 'logos', 'simple-and-new.png'))]);
+    await pool.query("INSERT INTO app_config (cle, valeur) VALUES ('logo_san_2', '1') ON CONFLICT DO NOTHING");
+  }
   // Ventes : prospects (avec commentaires) → devis → facture. Numérotation des devis propre à chaque société.
   await pool.query(`
     CREATE TABLE IF NOT EXISTS prospects (

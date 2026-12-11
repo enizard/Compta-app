@@ -49,6 +49,7 @@
     <div class="fv-boite"><%= f.client_nom %><% br(f.client_adresse).forEach(x => { %><br><%= x %><% }) %><% if (f.client_tva) { %><br>TVA intracommunautaire <%= f.client_tva %><% } %></div>
   </div>
 
+  <% if (f.titre) { %><h1 class="fv-titre"><%= f.titre %></h1><% } %>
   <h3>1. PRESTATION</h3>
   <table class="fv-t">
     <tr class="fv-th"><th>Phases</th><th class="r">Montant [€HT]</th></tr>

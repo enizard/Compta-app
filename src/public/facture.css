@@ -26,3 +26,4 @@
 @media print { body { margin: 0; } }
 .fv-t td { vertical-align: top; }
 .fv-t tr:has(.fv-ind) td.r { padding-top: 3mm; }
+.fv-titre { font-size: 20pt; font-weight: 300; margin: 2mm 0 4mm; line-height: 1.2; }

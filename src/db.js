@@ -312,11 +312,11 @@ async function init() {
     await pool.query("INSERT INTO app_config (cle, valeur) VALUES ('factures_san', '1') ON CONFLICT DO NOTHING");
   }
   // Logo Simple and New aux proportions du site internet (l'ancien fichier était écrasé horizontalement).
-  if (!(await pool.query("SELECT 1 FROM app_config WHERE cle='logo_san_2'")).rows[0]) {
+  if (!(await pool.query("SELECT 1 FROM app_config WHERE cle='logo_san_3'")).rows[0]) {
     const fs = require('fs'), path = require('path');
     await pool.query("UPDATE entites SET logo=$1, logo_type='image/png' WHERE nom='Simple and New'",
       [fs.readFileSync(path.join(__dirname, 'public', 'logos', 'simple-and-new.png'))]);
-    await pool.query("INSERT INTO app_config (cle, valeur) VALUES ('logo_san_2', '1') ON CONFLICT DO NOTHING");
+    await pool.query("INSERT INTO app_config (cle, valeur) VALUES ('logo_san_3', '1') ON CONFLICT DO NOTHING");
   }
   // Ventes : prospects (avec commentaires) → devis → facture. Numérotation des devis propre à chaque société.
   await pool.query(`
@@ -338,6 +338,8 @@ async function init() {
     ALTER TABLE factures_vente ADD COLUMN IF NOT EXISTS devis_id INTEGER;
     ALTER TABLE factures_vente ADD COLUMN IF NOT EXISTS client_entite_id INTEGER;
     ALTER TABLE factures_vente ADD COLUMN IF NOT EXISTS charge_operation_id INTEGER;
+    ALTER TABLE factures_vente ADD COLUMN IF NOT EXISTS titre TEXT;
+    ALTER TABLE devis ADD COLUMN IF NOT EXISTS titre TEXT;
   `);
   await pool.query(`UPDATE entites SET devis_prefixe = 'D-' || CASE nom WHEN 'Simple and New' THEN 'SAN' WHEN 'SCI E NIZARD' THEN 'SCI' WHEN 'Memmi' THEN 'MEM'
       ELSE upper(nom) END || '-' WHERE devis_prefixe IS NULL`);

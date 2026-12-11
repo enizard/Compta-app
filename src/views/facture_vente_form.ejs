@@ -13,6 +13,9 @@
       <label>Bon de commande<input name="bon_commande" value="<%= f.bon_commande || '' %>" placeholder="facultatif"></label>
     </div>
   </fieldset>
+  <fieldset><legend>Titre</legend>
+    <label class="wide">Titre affiché sur le document<input name="titre" value="<%= f.titre || '' %>" placeholder="ex. Licences Simple Planner 2027"></label>
+  </fieldset>
   <fieldset><legend>Client</legend>
     <div class="grid">
       <label>Nom<input name="client_nom" list="clients" value="<%= f.client_nom || '' %>" required onchange="remplirClient(this.value)"></label>

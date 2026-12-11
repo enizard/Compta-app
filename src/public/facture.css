@@ -22,7 +22,7 @@
 .fv-cadre { display: grid; grid-template-columns: 58mm 1fr; border: 1px solid #000; padding: 1mm 2mm; margin-top: 4mm; font-size: 8pt; line-height: 1.4; }
 .fv-penal { font-size: 6.5pt; font-weight: 700; margin: 1mm 0 6mm; line-height: 1.5; }
 .fv-pied { text-align: center; color: #7f7f9f; font-family: Arial, sans-serif; font-size: 8pt; line-height: 1.45; margin-top: 4mm; }
-@page { size: A4; margin: 12mm 15mm; }
+@page { size: A4; margin: 0; }
 @media print { body { margin: 0; } }
 .fv-t td { vertical-align: top; }
 .fv-t tr:has(.fv-ind) td.r { padding-top: 3mm; }
@@ -31,7 +31,7 @@
 /* Modèle « A » : devis et factures (Montserrat, gris clair, bandeau vert-bleu) */
 .fa { width: 180mm; margin: 0 auto; font-family: Montserrat, Arial, sans-serif; font-size: 8.5pt; line-height: 1.5; color: #1d1d1b; display: flex; flex-direction: column; gap: 6.5mm; }
 .fa-haut { display: flex; justify-content: space-between; align-items: flex-start; gap: 10mm; }
-.fa-logo img { width: 61mm; height: auto; display: block; }
+.fa-logo img { width: 73mm; height: auto; display: block; }
 .fa-nom { font-size: 18pt; letter-spacing: 2px; }
 .fa-ref { text-align: right; }
 .fa-type { font-size: 7.5pt; letter-spacing: 2px; text-transform: uppercase; color: #6b6b68; }
@@ -59,3 +59,10 @@
 .fa-carte, .fa-t th { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .fa-t th, .fa-t td, .fa-t tr { background: transparent !important; }
 table.fa-t { background: transparent !important; border: 0 !important; border-radius: 0; }
+
+/* Impression : pas de marges navigateur (donc pas d'en-têtes/pieds date, URL…), marges gérées par la page, pied collé en bas */
+@media print {
+  html, body { margin: 0; padding: 0; background: #fff; }
+  .fa { width: 210mm; min-height: 296mm; box-sizing: border-box; padding: 20mm 15mm 10mm; margin: 0; }
+  .fa-pied { margin-top: auto; }
+}

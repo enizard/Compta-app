@@ -1,6 +1,6 @@
 .fv { width: 180mm; margin: 0 auto; font-family: Calibri, Carlito, "Segoe UI", Arial, sans-serif; font-size: 10pt; color: #000; }
 .fv-logo { height: 26mm; display: flex; align-items: center; }
-.fv-logo img { max-height: 20mm; max-width: 80mm; }
+.fv-logo img { width: auto; height: auto; max-height: 20mm; max-width: 80mm; object-fit: contain; flex: none; }
 .fv-nom { font-size: 20pt; letter-spacing: 2px; }
 .fv-entete { display: flex; justify-content: space-between; gap: 20mm; margin: 6mm 0 10mm; }
 .fv-boite { border: 1px solid #000; padding: 1.5mm 2.5mm; width: 74mm; line-height: 1.35; font-family: Arial, sans-serif; }

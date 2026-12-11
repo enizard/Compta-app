@@ -2771,7 +2771,7 @@ app.post('/devis', requireAuth, async (req, res) => {
     await client.query('BEGIN');
     const { rows: e } = await client.query(
       'UPDATE entites SET devis_prochain = devis_prochain + 1 WHERE id=$1 RETURNING devis_prefixe, devis_prochain - 1 AS n', [f.entite_id]);
-    const numero = `${e[0].devis_prefixe || 'D-'}${new Date().getFullYear()}-${String(e[0].n).padStart(3, '0')}`;
+    const numero = `${e[0].devis_prefixe || 'D-'}${String(e[0].n).padStart(3, '0')}`;
     const { rows } = await client.query(`INSERT INTO devis (entite_id, numero, prospect_id, date, validite_jours, client_nom, client_adresse, client_tva,
         client_entite_id, bon_commande, lignes, frais, taux_tva, acompte, conditions, titre)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING id`,

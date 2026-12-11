@@ -343,6 +343,14 @@ async function init() {
   `);
   await pool.query(`UPDATE entites SET devis_prefixe = 'D-' || CASE nom WHEN 'Simple and New' THEN 'SAN' WHEN 'SCI E NIZARD' THEN 'SCI' WHEN 'Memmi' THEN 'MEM'
       ELSE upper(nom) END || '-' WHERE devis_prefixe IS NULL`);
+  // Numérotation des devis continue (sans année) ; Simple and New reprend après D338.
+  if (!(await pool.query("SELECT 1 FROM app_config WHERE cle='devis_num_continu'")).rows[0]) {
+    await pool.query(`UPDATE devis d SET numero = 'D-SAN-' || (338 + sub.rang) FROM (
+        SELECT d2.id, row_number() OVER (ORDER BY d2.id) AS rang FROM devis d2 JOIN entites e ON e.id = d2.entite_id WHERE e.nom = 'Simple and New') sub
+      WHERE d.id = sub.id`);
+    await pool.query(`UPDATE entites SET devis_prochain = 339 + (SELECT count(*) FROM devis WHERE entite_id = entites.id) WHERE nom = 'Simple and New'`);
+    await pool.query("INSERT INTO app_config (cle, valeur) VALUES ('devis_num_continu', '1') ON CONFLICT DO NOTHING");
+  }
   // Virements Stripe reçus : comptés en revenus automatiquement.
   await pool.query(`UPDATE fournisseurs SET encaissement_auto = TRUE WHERE cle ~ '(^| )stripe( |$)' AND NOT encaissement_auto`);
   // « Sans facture » fusionné dans « Rien à faire ».

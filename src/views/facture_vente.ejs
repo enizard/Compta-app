@@ -53,7 +53,7 @@
   <div class="fa-parties">
     <div class="fa-carte">
       <div class="fa-etiq"><%= K.devis ? 'Proposé par' : 'Émise par' %></div>
-      <strong><%= f.entite %></strong>
+      <strong><%= f.entite %></strong><% br(f.facture_adresse).forEach(x => { %><% if (x) { %><br><%= x %><% } %><% }) %>
       <% if (f.facture_tva_intra) { %><br>TVA <%= f.facture_tva_intra %><% } %>
     </div>
     <div class="fa-carte">

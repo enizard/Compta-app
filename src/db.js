@@ -177,6 +177,7 @@ async function init() {
     ALTER TABLE entites ADD COLUMN IF NOT EXISTS facture_conditions TEXT;
     ALTER TABLE entites ADD COLUMN IF NOT EXISTS facture_penalites TEXT;
     ALTER TABLE entites ADD COLUMN IF NOT EXISTS facture_pied TEXT;
+    ALTER TABLE entites ADD COLUMN IF NOT EXISTS facture_adresse TEXT;
     ALTER TABLE entites ADD COLUMN IF NOT EXISTS logo BYTEA;
     ALTER TABLE entites ADD COLUMN IF NOT EXISTS logo_type TEXT;
     CREATE TABLE IF NOT EXISTS factures_vente (
@@ -351,6 +352,7 @@ async function init() {
     await pool.query(`UPDATE entites SET devis_prochain = 339 + (SELECT count(*) FROM devis WHERE entite_id = entites.id) WHERE nom = 'Simple and New'`);
     await pool.query("INSERT INTO app_config (cle, valeur) VALUES ('devis_num_continu', '1') ON CONFLICT DO NOTHING");
   }
+  await pool.query(`UPDATE entites SET facture_adresse = E'16 rue Tony Garnier\n92100 Boulogne-Billancourt' WHERE nom = 'Simple and New' AND facture_adresse IS NULL`);
   // Virements Stripe reçus : comptés en revenus automatiquement.
   await pool.query(`UPDATE fournisseurs SET encaissement_auto = TRUE WHERE cle ~ '(^| )stripe( |$)' AND NOT encaissement_auto`);
   // « Sans facture » fusionné dans « Rien à faire ».

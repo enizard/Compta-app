@@ -2327,10 +2327,10 @@ app.get('/synthese', requireAuth, async (req, res) => {
 app.post('/admin/entites/:id', requireAdmin, upload.single('logo'), async (req, res) => {
   const b = req.body, t = (x) => (x || '').trim() || null;
   await pool.query(`UPDATE entites SET debut_exercice=$1, facture_prefixe=$2, facture_prochain=$3, facture_tva_intra=$4, facture_mention_tva=$5,
-      facture_banque=$6, facture_conditions=$7, facture_penalites=$8, facture_pied=$9 WHERE id=$10`,
+      facture_banque=$6, facture_conditions=$7, facture_penalites=$8, facture_pied=$9, facture_adresse=$11 WHERE id=$10`,
     [Math.min(12, Math.max(1, Number(b.debut_exercice) || 1)), b.facture_prefixe ?? '', Math.max(1, Number(b.facture_prochain) || 1),
       t(b.facture_tva_intra), t(b.facture_mention_tva), t(b.facture_banque), t(b.facture_conditions), t(b.facture_penalites), t(b.facture_pied),
-      req.params.id]);
+      req.params.id, t(b.facture_adresse)]);
   if (req.file && /^image\//.test(req.file.mimetype)) {
     await pool.query('UPDATE entites SET logo=$1, logo_type=$2 WHERE id=$3', [req.file.buffer, req.file.mimetype, req.params.id]);
   }
@@ -2596,7 +2596,7 @@ app.post('/factures-vente', requireAuth, async (req, res) => {
 });
 
 async function factureVente(id) {
-  const { rows } = await pool.query(`SELECT f.*, e.nom AS entite, e.facture_tva_intra, e.facture_mention_tva, e.facture_banque,
+  const { rows } = await pool.query(`SELECT f.*, e.nom AS entite, e.facture_tva_intra, e.facture_adresse, e.facture_mention_tva, e.facture_banque,
       e.facture_penalites, e.facture_pied, e.facture_prefixe, e.facture_prochain, (e.logo IS NOT NULL) AS a_logo, o.reglement, dv.numero AS devis_numero
     FROM factures_vente f JOIN entites e ON e.id = f.entite_id LEFT JOIN operations o ON o.id = f.operation_id
       LEFT JOIN devis dv ON dv.id = f.devis_id WHERE f.id=$1`, [id]);
@@ -2786,7 +2786,7 @@ app.post('/devis', requireAuth, async (req, res) => {
 });
 
 async function devisComplet(id) {
-  const { rows } = await pool.query(`SELECT d.*, e.nom AS entite, e.facture_tva_intra, e.facture_mention_tva, e.facture_banque,
+  const { rows } = await pool.query(`SELECT d.*, e.nom AS entite, e.facture_tva_intra, e.facture_adresse, e.facture_mention_tva, e.facture_banque,
       e.facture_penalites, e.facture_pied, (e.logo IS NOT NULL) AS a_logo, p.nom AS prospect_nom
     FROM devis d JOIN entites e ON e.id = d.entite_id LEFT JOIN prospects p ON p.id = d.prospect_id WHERE d.id=$1`, [id]);
   if (rows[0]) rows[0].totaux = totauxFacture(rows[0]);
@@ -3150,7 +3150,7 @@ app.get('/intergroup', requireAdmin, async (req, res) => {
 
 // ---------- administration ----------
 app.get('/admin', requireAdmin, async (req, res) => {
-  const { rows: societes } = await pool.query(`SELECT id, nom, debut_exercice, facture_prefixe, facture_prochain, facture_tva_intra,
+  const { rows: societes } = await pool.query(`SELECT id, nom, debut_exercice, facture_prefixe, facture_prochain, facture_tva_intra, facture_adresse,
       facture_mention_tva, facture_banque, facture_conditions, facture_penalites, facture_pied, (logo IS NOT NULL) AS a_logo,
       EXISTS (SELECT 1 FROM factures_vente f WHERE f.entite_id = entites.id AND f.statut = 'emise') AS a_factures
     FROM entites ORDER BY nom`);

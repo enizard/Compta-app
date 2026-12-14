@@ -23,6 +23,7 @@
     <label>Préfixe des numéros<input name="facture_prefixe" value="<%= e.facture_prefixe || '' %>" placeholder="ex. F"></label>
     <label>Prochain numéro<input type="number" min="1" name="facture_prochain" value="<%= e.facture_prochain %>"></label>
     <label>Logo <%= e.a_logo ? '(déjà chargé)' : '' %><input type="file" name="logo" accept="image/*"></label>
+    <label>Adresse<textarea name="facture_adresse" rows="2"><%= e.facture_adresse || '' %></textarea></label>
     <label>N° TVA intracommunautaire<input name="facture_tva_intra" value="<%= e.facture_tva_intra || '' %>"></label>
     <label>Mention TVA<input name="facture_mention_tva" value="<%= e.facture_mention_tva || '' %>" placeholder="ex. TVA collectée sur les encaissements"></label>
     <label>Conditions de règlement par défaut<input name="facture_conditions" value="<%= e.facture_conditions || '' %>"></label>

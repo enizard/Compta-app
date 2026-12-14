@@ -628,6 +628,8 @@ async function creerOperationsAuto(lotId) {
       if (facture.operation_id) await rattacherRecu(facture.operation_id, r, { nom: d.nom, mimetype: d.mimetype, data: d.data });
       continue;
     }
+    // Au nom d'Emmanuel Nizard sans mention manuscrite de société : peut être perso, on demande.
+    if (r.au_nom_personne && r.sens !== 'vente' && !r.mentions_manuscrites) continue;
     // Opération créée en attente du justificatif (session annuelle) : on la complète au lieu d'en créer une autre.
     const attendu = await releves.completerAttendu(r, { nom: d.nom, mimetype: d.mimetype, data: d.data });
     if (attendu) {
@@ -808,6 +810,7 @@ app.get('/depots', requireAuth, async (req, res) => {
   const { rows: deps } = ids.length ? await pool.query(`SELECT d.id, d.lot_id, d.page, d.ordre, d.statut, d.erreur, d.operation_id,
       d.resultat->>'fournisseur' AS fournisseur, d.resultat->>'montant_ttc' AS montant, d.resultat->>'date' AS date,
       d.resultat->>'type_document' AS type_doc, d.resultat->>'societe' AS societe,
+      COALESCE((d.resultat->>'au_nom_personne')::boolean, FALSE) AS perso_q,
       (SELECT o.id FROM operations o WHERE o.montant_ttc = NULLIF(d.resultat->>'montant_ttc', '')::numeric
          AND o.date_op = NULLIF(d.resultat->>'date', '')::date AND o.id IS DISTINCT FROM d.operation_id LIMIT 1) AS doublon
     FROM depots d WHERE d.lot_id = ANY($1) ORDER BY d.lot_id DESC, d.page, d.ordre`, [ids]) : { rows: [] };
@@ -838,9 +841,9 @@ app.get('/depots', requireAuth, async (req, res) => {
       const r = { ...base, fichier: f, lu, lu2: dfr(d.date) };
       if (d.erreur) lignes.push({ ...r, k: 'bloque', pourquoi: `Lecture impossible : ${d.erreur}`, action: 'Saisir', href: `/depot/${d.id}` });
       else if (d.statut === 'a_valider') {
-        const pq = d.doublon ? `Doublon possible : même montant et même date que l'opération #${d.doublon}.`
+        const pq = d.perso_q ? 'Au nom d\'Emmanuel Nizard : société ou perso ?' : d.doublon ? `Doublon possible : même montant et même date que l'opération #${d.doublon}.`
           : !d.montant || !d.date ? 'Montant ou date illisible.' : !d.societe ? 'Société introuvable sur le document.' : 'Lecture à vérifier.';
-        lignes.push({ ...r, k: 'valider', pourquoi: pq, cause: d.doublon ? 'Doublon possible' : !d.montant || !d.date ? 'Montant ou date illisible' : !d.societe ? 'Société introuvable' : 'À vérifier', action: d.doublon ? 'Comparer' : 'Valider', href: `/depot/${d.id}` });
+        lignes.push({ ...r, k: 'valider', pourquoi: pq, cause: d.perso_q ? 'Société ou perso ?' : d.doublon ? 'Doublon possible' : !d.montant || !d.date ? 'Montant ou date illisible' : !d.societe ? 'Société introuvable' : 'À vérifier', action: d.doublon ? 'Comparer' : 'Valider', href: `/depot/${d.id}` });
       } else if (d.statut === 'hors') lignes.push({ ...r, k: 'ignore', pourquoi: 'Hors de nos sociétés : envoyé par email et retiré.', action: 'Voir le fichier', href: `/depot/${d.id}/fichier` });
       else if (d.statut === 'facturette') lignes.push({ ...r, k: 'fact', pourquoi: 'Aucune opération de ce montant pour l\'instant : rattachée automatiquement dès qu\'elle existe.', action: 'Voir le fichier', href: `/depot/${d.id}/fichier` });
       else if (d.statut === 'enregistre') lignes.push({ ...r, k: 'ok', pourquoi: d.type_doc === 'facturette' || d.type_doc === 'recu' ? 'Joint comme reçu de paiement.' : '', action: d.operation_id ? 'Voir l\'opération' : '', href: d.operation_id ? `/operations/${d.operation_id}/edit` : null });
@@ -1178,6 +1181,24 @@ app.get('/operations/:id/recu', requireAuth, async (req, res) => {
   res.set('Content-Type', r.recu_type || 'application/octet-stream');
   res.set('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(r.recu_nom)}`);
   res.send(r.recu_data);
+});
+
+// Pièce personnelle d'Emmanuel : pas d'opération ni de rapprochement, juste listée dans « Perso ».
+app.post('/depot/:id/perso', requireAuth, async (req, res) => {
+  await pool.query("UPDATE depots SET statut='perso' WHERE id=$1 AND statut='a_valider'", [req.params.id]);
+  flash(req, 'Pièce classée en perso.');
+  res.redirect(await prochainDepot(req.params.id));
+});
+app.post('/depot/:id/pas-perso', requireAuth, async (req, res) => {
+  await pool.query("UPDATE depots SET statut='a_valider' WHERE id=$1 AND statut='perso'", [req.params.id]);
+  res.redirect(`/depot/${req.params.id}`);
+});
+app.get('/perso', requireAuth, async (req, res) => {
+  const { rows } = await pool.query(`SELECT d.id, d.nom, d.created_at, d.resultat->>'fournisseur' AS fournisseur,
+      NULLIF(d.resultat->>'date', '') AS date, NULLIF(d.resultat->>'montant_ttc', '')::numeric AS montant,
+      d.resultat->>'type_document' AS type_doc, d.resultat->>'libelle' AS libelle
+    FROM depots d WHERE d.statut = 'perso' ORDER BY NULLIF(d.resultat->>'date', '') DESC NULLS LAST, d.id DESC`);
+  res.render('perso', { pieces: rows });
 });
 
 app.post('/depot/:id/ignorer', requireAuth, async (req, res) => {

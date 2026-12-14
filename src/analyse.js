@@ -34,6 +34,7 @@ Pour CHAQUE facture ou ticket distinct visible, extrais les informations. Répon
     "montant_ht": number|null,         // total HT
     "carte": string|null,              // carte utilisée telle qu'imprimée (ex. "VISA **** 1234", "AMEX"), sinon null
     "societe": "LMF"|"SAN"|"BMG"|"SCI"|"MEMMI"|null, // pour une VENTE : la société émettrice
+    "au_nom_personne": boolean,        // achat : true si le destinataire imprimé est la personne « Emmanuel Nizard » seule (son nom, sans nom de société), quelle que soit l'adresse
     "paiement": "CB CIC"|"AMEX"|"Avance CC"|"Autre"|null,
     "categorie": string|null,          // une valeur EXACTE de cette liste : ${JSON.stringify(categories)}
     "libelle": string|null,            // description courte de l'achat (ex. "Fournitures de bureau")

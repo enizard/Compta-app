@@ -72,6 +72,13 @@
       — <button form="relireDepot" style="background:none;border:0;padding:0;color:inherit;text-decoration:underline;cursor:pointer;font:inherit">relire le document</button></p>
   <% } %>
   <% if (depot) { %><form id="relireDepot" method="post" action="/depot/<%= depot.id %>/relire" hidden></form><% } %>
+  <% if (depot && depot.resultat && depot.resultat.au_nom_personne && depot.resultat.sens !== 'vente') { %>
+    <div class="flash"><strong>Au nom d'Emmanuel Nizard</strong> : c'est pour une société ou pour toi ?
+      <form method="post" action="/depot/<%= depot.id %>/perso" class="inline"><button class="secondary">C'est perso<small>listé dans Perso, sans rapprochement</small></button></form>
+      — sinon choisis la société ci-dessous et enregistre.</div>
+  <% } else if (depot) { %>
+    <form method="post" action="/depot/<%= depot.id %>/perso" class="inline"><button class="secondary" style="font-size:12px">C'est perso</button></form>
+  <% } %>
   <% if (op.traduction) { %>
     <details class="flash" open><summary><strong>Traduction en français</strong> (ajoutée en dernière page du justificatif à l'enregistrement)</summary>
       <pre style="white-space:pre-wrap;font:inherit;margin:6px 0 0"><%= op.traduction %></pre></details>

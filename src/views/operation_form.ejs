@@ -117,6 +117,7 @@
         <option value="">—</option>
         <% entites.forEach(e => { %><option value="<%= e.id %>" <%= op.entite_id === e.id ? 'selected' : '' %>><%= e.nom %></option><% }) %>
         <option value="inconnue" <%= op.id && op.entite_id === null ? 'selected' : '' %>>Je ne sais plus (déterminée au rapprochement bancaire)</option>
+        <% if (depot) { %><option value="perso">Emmanuel Nizard (perso — sans rapprochement)</option><% } %>
       </select>
       <% if ((depot || op.id) && typeof destinations !== 'undefined' && destinations.length) { %>
         <span class="hors-societe">Pas pour nos sociétés :
@@ -317,6 +318,7 @@
       });
     }
     f.entite_id.addEventListener('change', majMoyens); majMoyens();
+    f.entite_id.addEventListener('change', () => { f.noValidate = f.entite_id.value === 'perso'; });
     // « Carte utilisée » : seulement si une carte a été reconnue ou si le paiement est par carte.
     // Statut « Non réglé » : les éléments de règlement ne servent à rien, on les masque.
     function majCarte() {

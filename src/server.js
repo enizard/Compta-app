@@ -1350,6 +1350,18 @@ async function estimerEuros(b) {
 }
 
 app.post('/operations', requireAuth, upload.single('justificatif'), async (req, res) => {
+  // Société « Emmanuel Nizard » : pièce perso, rangée dans l'onglet Perso avec les valeurs saisies, sans opération.
+  if (req.body.entite_id === 'perso' && Number(req.body.depot_id)) {
+    const b = req.body, maj = {};
+    if (b.tiers) maj.fournisseur = b.tiers.trim();
+    if (b.libelle) maj.libelle = b.libelle.trim();
+    if (b.date_op) maj.date = b.date_op;
+    if (b.montant_ttc && !Number.isNaN(Number(String(b.montant_ttc).replace(',', '.')))) maj.montant_ttc = Number(String(b.montant_ttc).replace(',', '.'));
+    await pool.query("UPDATE depots SET statut='perso', resultat = COALESCE(resultat, '{}'::jsonb) || $2::jsonb WHERE id=$1 AND statut='a_valider'",
+      [Number(b.depot_id), JSON.stringify(maj)]);
+    flash(req, 'Pièce classée en perso.');
+    return res.redirect(await prochainDepot(Number(b.depot_id)));
+  }
   await estimerEuros(req.body);
   const v = opValues(req.body);
   if (validOp(v) && await repasIncomplet(v, req.body)) {

@@ -1196,7 +1196,8 @@ app.post('/depot/:id/pas-perso', requireAuth, async (req, res) => {
 app.get('/perso', requireAuth, async (req, res) => {
   const { rows } = await pool.query(`SELECT d.id, d.nom, d.created_at, d.resultat->>'fournisseur' AS fournisseur,
       NULLIF(d.resultat->>'date', '') AS date, NULLIF(d.resultat->>'montant_ttc', '')::numeric AS montant,
-      d.resultat->>'type_document' AS type_doc, d.resultat->>'libelle' AS libelle
+      d.resultat->>'type_document' AS type_doc, d.resultat->>'libelle' AS libelle,
+      COALESCE(d.resultat->>'paiement_perso', CASE WHEN d.resultat->>'carte' ~ '1003' THEN 'CB Amex Perso' END) AS paiement
     FROM depots d WHERE d.statut = 'perso' ORDER BY NULLIF(d.resultat->>'date', '') DESC NULLS LAST, d.id DESC`);
   res.render('perso', { pieces: rows });
 });
@@ -1356,6 +1357,7 @@ app.post('/operations', requireAuth, upload.single('justificatif'), async (req, 
     if (b.tiers) maj.fournisseur = b.tiers.trim();
     if (b.libelle) maj.libelle = b.libelle.trim();
     if (b.date_op) maj.date = b.date_op;
+    if (b.paiement_perso) maj.paiement_perso = b.paiement_perso;
     if (b.montant_ttc && !Number.isNaN(Number(String(b.montant_ttc).replace(',', '.')))) maj.montant_ttc = Number(String(b.montant_ttc).replace(',', '.'));
     await pool.query("UPDATE depots SET statut='perso', resultat = COALESCE(resultat, '{}'::jsonb) || $2::jsonb WHERE id=$1 AND statut='a_valider'",
       [Number(b.depot_id), JSON.stringify(maj)]);

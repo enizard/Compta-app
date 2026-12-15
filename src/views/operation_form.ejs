@@ -179,10 +179,22 @@
     <% const repasIds = categories.filter((c) => /repas|r[ée]ception/i.test(c.nom)).map((c) => String(c.id)); %>
     <fieldset class="wide bloc" id="blocRepas" <%= repasIds.includes(String(op.categorie_id)) ? '' : 'hidden' %>><legend>Repas / réception</legend><div class="grid">
       <p class="wide muted" style="margin:0"><small>Obligatoire pour déduire la dépense et récupérer la TVA : qui était invité et pourquoi. Ajouté automatiquement sur le justificatif.</small></p>
-      <label class="wide">Invités * <small class="muted">noms, fonctions et sociétés (et participants de votre côté)</small>
+      <% const SEUL = 'Aucun invité : repas pris seul en déplacement professionnel'; const seul = (op.invites || '') === SEUL; %>
+      <label class="wide"><input type="checkbox" id="repasSeul" <%= seul ? 'checked' : '' %>> Repas seul dans le cadre d'un déplacement</label>
+      <label class="wide" id="lblInvites" <%= seul ? 'hidden' : '' %>>Invités * <small class="muted">noms, fonctions et sociétés (et participants de votre côté)</small>
         <textarea name="invites" rows="2" placeholder="Mme Claire Rousseau – Responsable achats – Techno Solutions SARL ; Emmanuel Nizard"><%= op.invites || '' %></textarea></label>
-      <label class="wide">Objet du rendez-vous *<input name="objet" value="<%= op.objet || '' %>" placeholder="Négociation contrat de partenariat"></label>
+      <label class="wide"><span id="lblObjet"><%= seul ? 'Motif et lieu du déplacement' : 'Objet du rendez-vous' %></span> *<input name="objet" value="<%= op.objet || '' %>" placeholder="<%= seul ? 'Visite fournisseur à Lyon' : 'Négociation contrat de partenariat' %>"></label>
     </div></fieldset>
+    <script>(() => {
+      const c = document.getElementById('repasSeul'), f = c.form || document.querySelector('form.grid'), inv = document.querySelector('textarea[name="invites"]'), obj = document.querySelector('input[name="objet"]');
+      const SEUL = <%- JSON.stringify(SEUL) %>;
+      c.addEventListener('change', () => {
+        document.getElementById('lblInvites').hidden = c.checked;
+        inv.value = c.checked ? SEUL : (inv.value === SEUL ? '' : inv.value);
+        document.getElementById('lblObjet').textContent = c.checked ? 'Motif et lieu du déplacement' : 'Objet du rendez-vous';
+        obj.placeholder = c.checked ? 'Visite fournisseur à Lyon' : 'Négociation contrat de partenariat';
+      });
+    })();</script>
     <fieldset class="wide bloc" id="blocNature" <%= op.type === 'recette' ? 'hidden' : '' %>><legend>Nature de l'achat</legend><div class="grid">
     <div class="wide">
       <div class="segments">

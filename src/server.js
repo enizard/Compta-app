@@ -1136,7 +1136,7 @@ app.post('/depot/:id/remplacer/:op', requireAuth, async (req, res) => {
 app.get('/depot/:id/fichier', requireAuth, async (req, res) => {
   const { rows } = await pool.query('SELECT nom, mimetype, data FROM depots WHERE id=$1', [req.params.id]);
   if (!rows[0]) return res.status(404).send('Introuvable');
-  res.set('Content-Type', rows[0].mimetype);
+  res.set('Content-Type', /^text\//.test(rows[0].mimetype || '') ? `${rows[0].mimetype}; charset=utf-8` : rows[0].mimetype);
   res.set('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(rows[0].nom)}`);
   res.send(rows[0].data);
 });

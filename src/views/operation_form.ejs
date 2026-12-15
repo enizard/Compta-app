@@ -120,6 +120,7 @@
         <% entites.forEach(e => { %><option value="<%= e.id %>" <%= op.entite_id === e.id ? 'selected' : '' %>><%= e.nom %></option><% }) %>
         <option value="inconnue" <%= op.id && op.entite_id === null ? 'selected' : '' %>>Je ne sais plus (déterminée au rapprochement bancaire)</option>
         <% if (depot) { %><option value="perso">Emmanuel Nizard (perso — sans rapprochement)</option><% } %>
+        <% if (depot) { %><option value="cabinet">Cabinet Nizard Soussan (sans rapprochement)</option><% } %>
       </select>
       <% if ((depot || op.id) && typeof destinations !== 'undefined' && destinations.length) { %>
         <span class="hors-societe">Pas pour nos sociétés :
@@ -234,6 +235,17 @@
       </div>
     </div>
     <% } %>
+    <% if (depot) { %>
+    <div class="wide" id="payCabinet" hidden>
+      <span class="lbl">Moyen de paiement (Cabinet)</span>
+      <div class="segments">
+        <% ['Virement CL', 'CB CL', 'CC', 'AMEX cab'].forEach(p => { %>
+          <label class="seg"><input type="radio" name="paiement_perso" value="<%= p %>" disabled><span><%= p %></span></label>
+        <% }) %>
+        <label class="seg"><input type="radio" name="paiement_perso" value="" checked disabled><span>Je ne sais plus</span></label>
+      </div>
+    </div>
+    <% } %>
     <div class="wide reg-detail" id="payStd">
       <span class="lbl">Moyen de paiement</span>
       <div class="segments segments-pay">
@@ -343,9 +355,11 @@
       });
     }
     f.entite_id.addEventListener('change', majMoyens); majMoyens();
-    const majPerso = () => { const perso = f.entite_id.value === 'perso'; f.noValidate = perso;
-      const pp = document.getElementById('payPerso'), ps = document.getElementById('payStd');
-      if (pp) pp.hidden = !perso; if (ps) ps.style.display = perso ? 'none' : ''; };
+    const majPerso = () => { const v = f.entite_id.value, hors = v === 'perso' || v === 'cabinet'; f.noValidate = hors;
+      const ps = document.getElementById('payStd');
+      [['payPerso', 'perso'], ['payCabinet', 'cabinet']].forEach(([id, val]) => { const b = document.getElementById(id); if (!b) return;
+        b.hidden = v !== val; b.querySelectorAll('input').forEach((i) => { i.disabled = v !== val; }); });
+      if (ps) ps.style.display = hors ? 'none' : ''; };
     f.entite_id.addEventListener('change', majPerso); majPerso();
     // « Carte utilisée » : seulement si une carte a été reconnue ou si le paiement est par carte.
     // Statut « Non réglé » : les éléments de règlement ne servent à rien, on les masque.

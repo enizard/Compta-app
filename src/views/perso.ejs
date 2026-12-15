@@ -2,10 +2,11 @@
 <% const eur = (m) => m != null ? Number(m).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €' : '';
    const dfr = (d) => d ? d.split('-').reverse().join('/') : '';
    const TYPES = { facture: 'Facture', ticket: 'Ticket', facturette: 'Facturette CB', recu: 'Reçu', confirmation: 'Confirmation' }; %>
-<h1>Perso</h1>
-<p class="muted">Pièces personnelles d'Emmanuel Nizard, en vue de la déclaration d'impôt. Pas de rapprochement.</p>
+<% const cab = dest === 'cabinet'; %>
+<h1><%= cab ? 'Cabinet Nizard Soussan' : 'Perso' %></h1>
+<p class="muted"><%= cab ? 'Pièces du Cabinet Nizard Soussan. Pas de rapprochement.' : "Pièces personnelles d'Emmanuel Nizard, en vue de la déclaration d'impôt. Pas de rapprochement." %></p>
 <% if (!pieces.length) { %>
-  <p class="muted">Aucune pièce pour l'instant. À la validation d'un dépôt, le bouton « C'est perso » la range ici.</p>
+  <p class="muted">Aucune pièce pour l'instant. À la validation d'un dépôt, choisis « <%= cab ? 'Cabinet Nizard Soussan' : 'Emmanuel Nizard (perso)' %> » comme société pour la ranger ici.</p>
 <% } else { %>
 <table>
   <thead><tr><th>Date</th><th>Fournisseur</th><th>Objet</th><th>Type</th><th>Paiement</th><th class="num">Montant TTC</th><th>Pièce</th><th></th></tr></thead>
@@ -19,7 +20,7 @@
       <td><%= p.paiement || '' %></td>
       <td class="num"><%= eur(p.montant) %></td>
       <td><a href="/depot/<%= p.id %>/fichier" target="_blank"><%= p.nom %></a></td>
-      <td><form method="post" action="/depot/<%= p.id %>/pas-perso" class="inline"><button class="secondary" style="font-size:12px">Pas perso</button></form></td>
+      <td><form method="post" action="/depot/<%= p.id %>/pas-perso" class="inline"><button class="secondary" style="font-size:12px">Reclasser</button></form></td>
     </tr>
   <% }) %>
   </tbody>

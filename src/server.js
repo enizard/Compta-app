@@ -1190,16 +1190,17 @@ app.post('/depot/:id/perso', requireAuth, async (req, res) => {
   res.redirect(await prochainDepot(req.params.id));
 });
 app.post('/depot/:id/pas-perso', requireAuth, async (req, res) => {
-  await pool.query("UPDATE depots SET statut='a_valider' WHERE id=$1 AND statut='perso'", [req.params.id]);
+  await pool.query("UPDATE depots SET statut='a_valider' WHERE id=$1 AND statut IN ('perso', 'cabinet')", [req.params.id]);
   res.redirect(`/depot/${req.params.id}`);
 });
-app.get('/perso', requireAuth, async (req, res) => {
+app.get(['/perso', '/cabinet'], requireAuth, async (req, res) => {
+  const dest = req.path === '/cabinet' ? 'cabinet' : 'perso';
   const { rows } = await pool.query(`SELECT d.id, d.nom, d.created_at, d.resultat->>'fournisseur' AS fournisseur,
       NULLIF(d.resultat->>'date', '') AS date, NULLIF(d.resultat->>'montant_ttc', '')::numeric AS montant,
       d.resultat->>'type_document' AS type_doc, d.resultat->>'libelle' AS libelle,
       COALESCE(d.resultat->>'paiement_perso', CASE WHEN d.resultat->>'carte' ~ '1003' THEN 'CB Amex Perso' END) AS paiement
-    FROM depots d WHERE d.statut = 'perso' ORDER BY NULLIF(d.resultat->>'date', '') DESC NULLS LAST, d.id DESC`);
-  res.render('perso', { pieces: rows });
+    FROM depots d WHERE d.statut = $1 ORDER BY NULLIF(d.resultat->>'date', '') DESC NULLS LAST, d.id DESC`, [dest]);
+  res.render('perso', { pieces: rows, dest });
 });
 
 app.post('/depot/:id/ignorer', requireAuth, async (req, res) => {
@@ -1352,16 +1353,16 @@ async function estimerEuros(b) {
 
 app.post('/operations', requireAuth, upload.single('justificatif'), async (req, res) => {
   // Société « Emmanuel Nizard » : pièce perso, rangée dans l'onglet Perso avec les valeurs saisies, sans opération.
-  if (req.body.entite_id === 'perso' && Number(req.body.depot_id)) {
+  if (['perso', 'cabinet'].includes(req.body.entite_id) && Number(req.body.depot_id)) {
     const b = req.body, maj = {};
     if (b.tiers) maj.fournisseur = b.tiers.trim();
     if (b.libelle) maj.libelle = b.libelle.trim();
     if (b.date_op) maj.date = b.date_op;
     if (b.paiement_perso) maj.paiement_perso = b.paiement_perso;
     if (b.montant_ttc && !Number.isNaN(Number(String(b.montant_ttc).replace(',', '.')))) maj.montant_ttc = Number(String(b.montant_ttc).replace(',', '.'));
-    await pool.query("UPDATE depots SET statut='perso', resultat = COALESCE(resultat, '{}'::jsonb) || $2::jsonb WHERE id=$1 AND statut='a_valider'",
-      [Number(b.depot_id), JSON.stringify(maj)]);
-    flash(req, 'Pièce classée en perso.');
+    await pool.query("UPDATE depots SET statut=$3, resultat = COALESCE(resultat, '{}'::jsonb) || $2::jsonb WHERE id=$1 AND statut='a_valider'",
+      [Number(b.depot_id), JSON.stringify(maj), b.entite_id]);
+    flash(req, b.entite_id === 'cabinet' ? 'Pièce classée pour le Cabinet.' : 'Pièce classée en perso.');
     return res.redirect(await prochainDepot(Number(b.depot_id)));
   }
   await estimerEuros(req.body);

@@ -340,6 +340,7 @@ async function init() {
     ALTER TABLE factures_vente ADD COLUMN IF NOT EXISTS client_entite_id INTEGER;
     ALTER TABLE factures_vente ADD COLUMN IF NOT EXISTS charge_operation_id INTEGER;
     ALTER TABLE factures_vente ADD COLUMN IF NOT EXISTS titre TEXT;
+    ALTER TABLE factures_vente ADD COLUMN IF NOT EXISTS sans_ecriture BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE devis ADD COLUMN IF NOT EXISTS titre TEXT;
   `);
   await pool.query(`UPDATE entites SET devis_prefixe = 'D-' || CASE nom WHEN 'Simple and New' THEN 'SAN' WHEN 'SCI E NIZARD' THEN 'SCI' WHEN 'Memmi' THEN 'MEM'

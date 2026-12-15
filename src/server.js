@@ -2594,7 +2594,8 @@ function factureDepuisForm(b) {
     client_tva: (b.client_tva || '').trim() || null, bon_commande: (b.bon_commande || '').trim() || null,
     lignes: paires(b.l_designation, b.l_montant), frais: paires(b.f_designation, b.f_montant),
     taux_tva: num(b.taux_tva), acompte: num(b.acompte), conditions: (b.conditions || '').trim() || null,
-    titre: (b.titre || '').trim() || null, client_entite_id: Number(b.client_entite_id) || null, validite_jours: Number(b.validite_jours) || 30, prospect_id: Number(b.prospect_id) || null };
+    titre: (b.titre || '').trim() || null, client_entite_id: Number(b.client_entite_id) || null, validite_jours: Number(b.validite_jours) || 30, prospect_id: Number(b.prospect_id) || null,
+    sans_ecriture: b.sans_ecriture === '1' };
 }
 
 app.get('/factures-vente', requireAuth, async (req, res) => {
@@ -2626,9 +2627,9 @@ app.get('/factures-vente/nouvelle', requireAuth, async (req, res) => {
 app.post('/factures-vente', requireAuth, async (req, res) => {
   const f = factureDepuisForm(req.body);
   const { rows } = await pool.query(`INSERT INTO factures_vente (entite_id, date, client_nom, client_adresse, client_tva, bon_commande,
-      lignes, frais, taux_tva, acompte, conditions, client_entite_id, titre) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
+      lignes, frais, taux_tva, acompte, conditions, client_entite_id, titre, sans_ecriture) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
     [f.entite_id, f.date, f.client_nom, f.client_adresse, f.client_tva, f.bon_commande, JSON.stringify(f.lignes), JSON.stringify(f.frais),
-      f.taux_tva, f.acompte, f.conditions, f.client_entite_id, f.titre]);
+      f.taux_tva, f.acompte, f.conditions, f.client_entite_id, f.titre, f.sans_ecriture]);
   flash(req, 'Brouillon enregistré. Vérifiez-le puis cliquez sur « Émettre » pour lui attribuer son numéro.');
   res.redirect(`/factures-vente/${rows[0].id}`);
 });
@@ -2658,9 +2659,9 @@ app.get('/factures-vente/:id/modifier', requireAuth, async (req, res) => {
 app.post('/factures-vente/:id', requireAuth, async (req, res) => {
   const f = factureDepuisForm(req.body);
   await pool.query(`UPDATE factures_vente SET date=$1, client_nom=$2, client_adresse=$3, client_tva=$4, bon_commande=$5, lignes=$6, frais=$7,
-      taux_tva=$8, acompte=$9, conditions=$10, client_entite_id=$12, titre=$13 WHERE id=$11 AND statut='brouillon'`,
+      taux_tva=$8, acompte=$9, conditions=$10, client_entite_id=$12, titre=$13, sans_ecriture=$14 WHERE id=$11 AND statut='brouillon'`,
     [f.date, f.client_nom, f.client_adresse, f.client_tva, f.bon_commande, JSON.stringify(f.lignes), JSON.stringify(f.frais),
-      f.taux_tva, f.acompte, f.conditions, req.params.id, f.client_entite_id, f.titre]);
+      f.taux_tva, f.acompte, f.conditions, req.params.id, f.client_entite_id, f.titre, f.sans_ecriture]);
   res.redirect(`/factures-vente/${req.params.id}`);
 });
 
@@ -2689,6 +2690,14 @@ app.post('/factures-vente/:id/emettre', requireAuth, async (req, res) => {
       'UPDATE entites SET facture_prochain = facture_prochain + 1 WHERE id=$1 RETURNING facture_prefixe, facture_prochain - 1 AS n', [f.entite_id]);
     const numero = `${e[0].facture_prefixe || ''}${e[0].n}`;
     const date = f.date || new Date().toISOString().slice(0, 10);
+    // Facture déjà comptabilisée (factures à établir / non parvenues) : numéro attribué, aucune écriture de recette ni de charge.
+    if (f.sans_ecriture) {
+      await client.query("UPDATE factures_vente SET numero=$1, date=$2, statut='emise', emise_le=NOW() WHERE id=$3", [numero, date, f.id]);
+      if (f.devis_id) await client.query("UPDATE devis SET statut='facture', facture_id=$1 WHERE id=$2", [f.id, f.devis_id]);
+      await client.query('COMMIT');
+      flash(req, `Facture ${numero} émise (déjà comptabilisée : aucune recette ni charge créée).`);
+      return res.redirect(`/factures-vente/${f.id}`);
+    }
     const { rows: cat } = await client.query("SELECT id FROM categories WHERE nom='Ventes / honoraires'");
     const { rows: op } = await client.query(`INSERT INTO operations (entite_id, date_op, type, categorie_id, libelle, tiers, montant_ttc, tva,
         notes, numero_facture, reglement, facture_vente_id, created_by)

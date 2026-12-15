@@ -13,6 +13,7 @@
       <label>Bon de commande<input name="bon_commande" value="<%= f.bon_commande || '' %>" placeholder="facultatif"></label>
     </div>
   </fieldset>
+  <% if (!K.devis) { %><label class="wide"><input type="checkbox" name="sans_ecriture" value="1" <%= f.sans_ecriture ? 'checked' : '' %>> Déjà comptabilisée (factures à établir) : ne créer ni recette ni charge à l'émission</label><% } %>
   <fieldset><legend>Titre</legend>
     <label class="wide">Titre affiché sur le document<input name="titre" value="<%= f.titre || '' %>" placeholder="ex. Licences Simple Planner 2027"></label>
   </fieldset>

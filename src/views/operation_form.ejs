@@ -120,7 +120,7 @@
         <% entites.forEach(e => { %><option value="<%= e.id %>" <%= op.entite_id === e.id ? 'selected' : '' %>><%= e.nom %></option><% }) %>
         <option value="inconnue" <%= op.id && op.entite_id === null ? 'selected' : '' %>>Je ne sais plus (déterminée au rapprochement bancaire)</option>
         <% if (depot) { %><option value="perso">Emmanuel Nizard (perso — sans rapprochement)</option><% } %>
-        <% if (depot) { %><option value="cabinet">Cabinet Nizard Soussan (sans rapprochement)</option><% } %>
+        <% if (depot) { %><option value="cabinet" <%= depot.resultat && depot.resultat.cabinet ? 'selected' : '' %>>Cabinet Nizard Soussan (sans rapprochement)</option><% } %>
       </select>
       <% if ((depot || op.id) && typeof destinations !== 'undefined' && destinations.length) { %>
         <span class="hors-societe">Pas pour nos sociétés :

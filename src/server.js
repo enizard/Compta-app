@@ -628,6 +628,8 @@ async function creerOperationsAuto(lotId) {
       if (facture.operation_id) await rattacherRecu(facture.operation_id, r, { nom: d.nom, mimetype: d.mimetype, data: d.data });
       continue;
     }
+    // SELARL Nizard Soussan : pièce du Cabinet, listée dans l'onglet Cabinet sans opération.
+    if (r.cabinet && r.sens !== 'vente') { await pool.query("UPDATE depots SET statut='cabinet' WHERE id=$1 AND statut='a_valider'", [d.id]); continue; }
     // Au nom d'Emmanuel Nizard sans mention manuscrite de société : peut être perso, on demande.
     if (r.au_nom_personne && r.sens !== 'vente' && !r.mentions_manuscrites) continue;
     // Opération créée en attente du justificatif (session annuelle) : on la complète au lieu d'en créer une autre.

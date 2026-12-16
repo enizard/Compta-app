@@ -1,0 +1,53 @@
+<%- include('partials/header') %>
+<% const dfr = (d) => d ? new Date(d).toLocaleDateString('fr-FR') : '';
+   const ST = { envoye: 'Envoyée', deja: 'Déjà dans Pennylane', erreur: 'Erreur' }; %>
+<h1>Pennylane</h1>
+<p class="muted">Envoi des factures de vente et des factures d'achat au comptable (CREG), dans le dossier Pennylane de chaque société.</p>
+<% if (travail.enCours || travail.message) { %>
+  <p class="flash <%= travail.enCours ? '' : 'ok' %>"><%= travail.enCours ? 'En cours : ' : '' %><%= travail.message %>
+    <% if (travail.compte) { %>— envoyés : <%= travail.compte.envoye %>, déjà présents : <%= travail.compte.deja %>, erreurs : <%= travail.compte.erreur %><% } %>
+    <% if (travail.enCours) { %><script>setTimeout(() => location.reload(), 4000)</script><% } %></p>
+<% } %>
+
+<% societes.forEach(s => { %>
+<section class="carte" style="margin-bottom:24px">
+  <h2><%= s.nom %></h2>
+  <% if (!s.actif) { %>
+    <p class="muted">Pas de token : ajouter la variable PENNYLANE_TOKEN_<%= { 2: 'BMG', 3: 'LMF', 4: 'SAN' }[s.id] %> dans Heroku.</p>
+  <% } else if (s.erreur) { %>
+    <p class="flash err"><%= s.erreur %></p>
+  <% } else { %>
+    <p class="muted">Dossier Pennylane : <strong><%= s.me.company.name %></strong>
+      <% const manque = ['customers:all', 'suppliers:all'].filter(x => !s.me.scopes.includes(x)); %>
+      <% if (manque.length) { %> — <span style="color:#b45309">droits manquants : <%= manque.join(', ') %> (création des clients / fournisseurs absents impossible)</span><% } %></p>
+
+    <h3>Factures de vente</h3>
+    <% if (!s.ventes.length) { %><p class="muted">Aucune facture émise dans le logiciel.</p><% } else { %>
+    <form method="post" action="/pennylane/ventes">
+      <table>
+        <thead><tr><th><input type="checkbox" onclick="this.closest('table').querySelectorAll('tbody input:not(:disabled)').forEach(c => c.checked = this.checked)"></th><th>N°</th><th>Date</th><th>Client</th><th>Pennylane</th></tr></thead>
+        <tbody>
+        <% s.ventes.forEach(v => { const fait = ['envoye', 'deja'].includes(v.statut); %>
+          <tr>
+            <td><input type="checkbox" name="ids" value="<%= v.id %>" <%= fait ? 'disabled' : '' %>></td>
+            <td><a href="/factures-vente/<%= v.id %>"><%= v.numero %></a></td>
+            <td><%= dfr(v.date) %></td>
+            <td><%= v.client_nom %></td>
+            <td><%= ST[v.statut] || 'À envoyer' %><% if (v.erreur) { %> <small class="muted" title="<%= v.erreur %>">— <%= v.erreur.slice(0, 120) %></small><% } %></td>
+          </tr>
+        <% }) %>
+        </tbody>
+      </table>
+      <button <%= travail.enCours ? 'disabled' : '' %>>Envoyer la sélection</button>
+    </form>
+    <% } %>
+
+    <h3>Factures d'achat</h3>
+    <p><%= s.achats.total %> achat(s) avec justificatif depuis le début de l'analyse :
+      <%= s.achats.envoye %> envoyé(s), <%= s.achats.deja %> déjà dans Pennylane, <%= s.achats.erreur %> en erreur,
+      <%= s.achats.total - s.achats.envoye - s.achats.deja %> restant(s).</p>
+    <a class="button secondary" href="/pennylane/achats/<%= s.id %>">Comparer avec Pennylane et envoyer les manquants</a>
+  <% } %>
+</section>
+<% }) %>
+<%- include('partials/footer') %>

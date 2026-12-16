@@ -28,6 +28,10 @@
     <% } else { %>
       <a class="button" href="/factures-vente/<%= f.id %>?imprimer=1" target="_blank">Imprimer / PDF</a>
       <% if (f.operation_id) { %><a class="button secondary" href="/operations/<%= f.operation_id %>/edit">Opération (<%= f.reglement || 'Non réglé' %>)</a><% } %>
+      <% if (typeof pl !== 'undefined' && pl.actif) { %>
+        <% if (pl.envoi && ['envoye', 'deja'].includes(pl.envoi.statut)) { %><span class="badge-statut accepte" title="<%= pl.envoi.statut === 'deja' ? 'Déjà présente dans Pennylane' : 'Envoyée le ' + new Date(pl.envoi.envoye_le).toLocaleString('fr-FR', { timeZone: 'Europe/Paris' }) %>">Dans Pennylane</span>
+        <% } else { %><form method="post" action="/factures-vente/<%= f.id %>/pennylane" class="inline"><button class="secondary" title="<%= pl.envoi && pl.envoi.erreur ? 'Dernière erreur : ' + pl.envoi.erreur : '' %>"><%= pl.envoi && pl.envoi.statut === 'erreur' ? 'Renvoyer à Pennylane (erreur)' : 'Envoyer à Pennylane' %></button></form><% } %>
+      <% } %>
     <% } %>
   </span>
 </div>
@@ -36,7 +40,7 @@
 <% } %>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;600;700&display=swap" rel="stylesheet"><link rel="stylesheet" href="/static/facture.css">
 <div class="fv-apercu">
-<% } else { %><!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title><%= K.devis ? 'Devis' : 'Facture' %> <%= f.numero %> — <%= f.entite %></title><link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;600;700&display=swap" rel="stylesheet"><link rel="stylesheet" href="/static/facture.css"></head><body onload="window.print()"><% } %>
+<% } else { %><!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title><%= K.devis ? 'Devis' : 'Facture' %> <%= f.numero %> — <%= f.entite %></title><link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;600;700&display=swap" rel="stylesheet"><link rel="stylesheet" href="/static/facture.css"></head><body<% if (typeof pdf === 'undefined') { %> onload="window.print()"<% } %>><% } %>
 <div class="fa">
   <div class="fa-haut">
     <div class="fa-logo"><% if (f.a_logo) { %><img src="/entites/<%= f.entite_id %>/logo" alt="<%= f.entite %>"><% } else { %><strong class="fa-nom"><%= f.entite %></strong><% } %></div>

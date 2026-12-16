@@ -11,6 +11,7 @@
     "node": "22.x"
   },
   "dependencies": {
+    "@sparticuz/chromium": "^143.0.4",
     "bcryptjs": "^2.4.3",
     "connect-pg-simple": "^10.0.0",
     "ejs": "^3.1.10",
@@ -23,6 +24,7 @@
     "nodemailer": "^6.10.1",
     "pdf-lib": "^1.17.1",
     "pg": "^8.13.1",
+    "puppeteer-core": "^24.43.1",
     "sharp": "^0.34.5"
   }
 }

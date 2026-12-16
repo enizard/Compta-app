@@ -1,4 +1,5 @@
 const path = require('path');
+const fs = require('fs');
 const express = require('express');
 const session = require('express-session');
 const PgStore = require('connect-pg-simple')(session);
@@ -16,6 +17,7 @@ const sharp = require('sharp');
 const { conformite, estRepas, SQL_A_COMPLETER } = require('./conformite');
 const fournisseurs = require('./fournisseurs');
 const boite = require('./boite');
+const pennylane = require('./pennylane');
 
 const app = express();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25 * 1024 * 1024 } });
@@ -2646,7 +2648,8 @@ async function factureVente(id) {
 app.get('/factures-vente/:id', requireAuth, async (req, res) => {
   const f = await factureVente(req.params.id);
   if (!f) return res.redirect('/factures-vente');
-  res.render('facture_vente', { f, impression: req.query.imprimer === '1' });
+  const { rows: pe } = await pool.query("SELECT * FROM pennylane_envois WHERE type='vente' AND objet_id=$1", [f.id]);
+  res.render('facture_vente', { f, impression: req.query.imprimer === '1', pl: { actif: !!pennylane.token(f.entite_id), envoi: pe[0] } });
 });
 
 app.get('/factures-vente/:id/modifier', requireAuth, async (req, res) => {
@@ -3289,6 +3292,96 @@ app.post('/compte/password', requireAuth, async (req, res) => {
   res.redirect('/compte');
 });
 app.get('/compte', requireAuth, (req, res) => res.render('compte'));
+
+// ---------- Pennylane : envoi des factures de vente et des achats au comptable ----------
+let navigateurPdf = null;
+async function pdfFacture(f) {
+  const html = await new Promise((ok, ko) => app.render('facture_vente', { f, impression: true, pdf: true, fmt, user: null },
+    (e, h) => (e ? ko(e) : ok(h))));
+  const css = fs.readFileSync(path.join(__dirname, 'public', 'facture.css'), 'utf8');
+  let page = html.replace(/<link rel="stylesheet" href="\/static\/facture.css">/, `<style>${css}</style>`);
+  if (f.a_logo) {
+    const { rows } = await pool.query('SELECT logo, logo_type FROM entites WHERE id=$1', [f.entite_id]);
+    page = page.replace(`/entites/${f.entite_id}/logo`, `data:${rows[0].logo_type || 'image/png'};base64,${rows[0].logo.toString('base64')}`);
+  }
+  if (!navigateurPdf) {
+    const chromium = require('@sparticuz/chromium');
+    const puppeteer = require('puppeteer-core');
+    navigateurPdf = puppeteer.launch({ args: chromium.args, executablePath: await chromium.executablePath(), headless: true });
+  }
+  const nav = await navigateurPdf;
+  const p = await nav.newPage();
+  try {
+    await p.setContent(page, { waitUntil: 'networkidle0', timeout: 30000 });
+    return Buffer.from(await p.pdf({ format: 'A4', printBackground: true, preferCSSPageSize: true }));
+  } finally { await p.close(); }
+}
+const depsPennylane = { factureVente, pdfFacture };
+
+app.get('/factures-vente/:id/pdf', requireAuth, async (req, res) => {
+  const f = await factureVente(req.params.id);
+  if (!f) return res.status(404).send('');
+  const pdf = await pdfFacture(f);
+  res.set('Content-Type', 'application/pdf');
+  res.set('Content-Disposition', `inline; filename="Facture ${f.numero || 'brouillon'}.pdf"`);
+  res.send(pdf);
+});
+
+app.post('/factures-vente/:id/pennylane', requireAuth, async (req, res) => {
+  try {
+    const r = await pennylane.envoyerVente(Number(req.params.id), depsPennylane);
+    flash(req, r.deja ? 'Cette facture est déjà dans Pennylane.' : 'Facture envoyée à Pennylane.');
+  } catch (e) { flash(req, e.message, 'err'); }
+  res.redirect(`/factures-vente/${Number(req.params.id)}`);
+});
+
+app.get('/pennylane', requireAuth, async (req, res) => {
+  const { rows: entites } = await pool.query('SELECT id, nom FROM entites WHERE id = ANY($1) ORDER BY nom', [Object.keys(pennylane.CODES).map(Number)]);
+  const societes = [];
+  for (const e of entites) {
+    const s = { ...e, actif: !!pennylane.token(e.id) };
+    if (s.actif) {
+      try { s.me = await pennylane.moi(e.id); } catch (err) { s.erreur = err.message; }
+      const { rows: ventes } = await pool.query(`SELECT f.id, f.numero, f.date, f.client_nom, pe.statut, pe.erreur, pe.envoye_le
+        FROM factures_vente f LEFT JOIN pennylane_envois pe ON pe.type='vente' AND pe.objet_id=f.id
+        WHERE f.entite_id=$1 AND f.statut <> 'brouillon' AND f.numero IS NOT NULL ORDER BY f.date, f.id`, [e.id]);
+      s.ventes = ventes;
+      const achats = await pennylane.achatsCandidats(e.id);
+      s.achats = { total: achats.length, envoye: achats.filter((a) => a.pl_statut === 'envoye').length,
+        deja: achats.filter((a) => a.pl_statut === 'deja').length, erreur: achats.filter((a) => a.pl_statut === 'erreur').length };
+    }
+    societes.push(s);
+  }
+  res.render('pennylane', { societes, travail: pennylane.etat() });
+});
+
+app.post('/pennylane/ventes', requireAuth, async (req, res) => {
+  const ids = [].concat(req.body.ids || []).map(Number).filter(Boolean);
+  if (!ids.length) flash(req, 'Aucune facture sélectionnée.', 'err');
+  else if (!pennylane.envoyerVentes(ids, depsPennylane)) flash(req, 'Un envoi est déjà en cours.', 'err');
+  else flash(req, `Envoi de ${ids.length} facture(s) de vente lancé.`);
+  res.redirect('/pennylane');
+});
+
+app.get('/pennylane/achats/:entite', requireAuth, async (req, res) => {
+  const entiteId = Number(req.params.entite);
+  const { rows: e } = await pool.query('SELECT id, nom FROM entites WHERE id=$1', [entiteId]);
+  if (!e[0] || !pennylane.token(entiteId)) return res.redirect('/pennylane');
+  let verif = null, erreur = null;
+  try { verif = await pennylane.verifierAchats(entiteId); } catch (err) { erreur = err.message; }
+  const { rows: faits } = await pool.query(`SELECT pe.*, o.date_op, o.libelle, o.tiers, o.montant_ttc FROM pennylane_envois pe
+    JOIN operations o ON o.id = pe.objet_id WHERE pe.type='achat' AND pe.entite_id=$1 ORDER BY pe.envoye_le DESC LIMIT 300`, [entiteId]);
+  res.render('pennylane_achats', { entite: e[0], verif, erreur, faits, travail: pennylane.etat() });
+});
+
+app.post('/pennylane/achats/:entite', requireAuth, async (req, res) => {
+  const entiteId = Number(req.params.entite);
+  const ids = [].concat(req.body.ids || []).map(Number).filter(Boolean);
+  if (!ids.length) flash(req, 'Aucun achat sélectionné.', 'err');
+  else if (!pennylane.envoyerAchats(entiteId, ids)) flash(req, 'Un envoi est déjà en cours.', 'err');
+  else flash(req, `Envoi de ${ids.length} achat(s) lancé : ceux déjà présents dans Pennylane sont sautés.`);
+  res.redirect(`/pennylane/achats/${entiteId}`);
+});
 
 boite.demarrer({ mettreEnFile });
 

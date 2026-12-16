@@ -1,0 +1,70 @@
+<%- include('partials/header') %>
+<% const dfr = (d) => d ? new Date(d).toLocaleDateString('fr-FR') : '';
+   const eur = (x) => x != null ? Number(x).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €' : '';
+   const ST = { envoye: 'Envoyé', deja: 'Déjà dans Pennylane', erreur: 'Erreur' }; %>
+<h1><a href="/pennylane" class="muted">Pennylane</a> › Achats <%= entite.nom %></h1>
+<% if (travail.enCours || travail.message) { %>
+  <p class="flash <%= travail.enCours ? '' : 'ok' %>"><%= travail.enCours ? 'En cours : ' : '' %><%= travail.message %>
+    <% if (travail.compte) { %>— envoyés : <%= travail.compte.envoye %>, déjà présents : <%= travail.compte.deja %>, erreurs : <%= travail.compte.erreur %><% } %>
+    <% if (travail.enCours) { %><script>setTimeout(() => location.reload(), 4000)</script><% } %></p>
+<% } %>
+<% if (erreur) { %><p class="flash err"><%= erreur %></p><% } %>
+
+<% if (verif) { const manquants = verif.ops.filter(o => !o.dans_pennylane), presents = verif.ops.filter(o => o.dans_pennylane); %>
+<p class="muted">Comparaison avec les <%= verif.existantes %> factures d'achat déjà dans Pennylane (même montant TTC à 8 jours près, ou même n° de facture).
+  Les achats déjà présents sont sautés à l'envoi.</p>
+
+<h2>À envoyer (<%= manquants.length %>)</h2>
+<% if (!manquants.length) { %><p class="muted">Rien à envoyer.</p><% } else { %>
+<form method="post" action="/pennylane/achats/<%= entite.id %>">
+  <table>
+    <thead><tr><th><input type="checkbox" onclick="this.closest('table').querySelectorAll('tbody input').forEach(c => c.checked = this.checked)"></th><th>Date</th><th>Fournisseur</th><th>Objet</th><th>N° facture</th><th class="num">TTC</th><th class="num">TVA</th><th>Justificatif</th><th>État</th></tr></thead>
+    <tbody>
+    <% manquants.forEach(o => { %>
+      <tr>
+        <td><input type="checkbox" name="ids" value="<%= o.id %>"></td>
+        <td><%= dfr(o.date_op) %></td>
+        <td><%= o.fournisseur || o.tiers || '' %></td>
+        <td><a href="/operations/<%= o.id %>/edit"><%= o.libelle %></a></td>
+        <td><%= o.numero_facture || '' %></td>
+        <td class="num"><%= eur(o.montant_ttc) %></td>
+        <td class="num"><%= eur(o.tva) %></td>
+        <td><small><%= (o.justif_type || '').replace('application/', '') %></small></td>
+        <td><% if (o.pl_statut === 'erreur') { %><small style="color:#b91c1c" title="<%= o.pl_erreur %>">Erreur : <%= (o.pl_erreur || '').slice(0, 100) %></small><% } %></td>
+      </tr>
+    <% }) %>
+    </tbody>
+  </table>
+  <button <%= travail.enCours ? 'disabled' : '' %>>Envoyer la sélection à Pennylane</button>
+</form>
+<% } %>
+
+<h2>Déjà dans Pennylane (<%= presents.length %>)</h2>
+<% if (presents.length) { %>
+<table>
+  <thead><tr><th>Date</th><th>Fournisseur</th><th>Objet</th><th class="num">TTC</th><th>Pennylane</th></tr></thead>
+  <tbody>
+  <% presents.forEach(o => { %>
+    <tr><td><%= dfr(o.date_op) %></td><td><%= o.fournisseur || o.tiers || '' %></td><td><a href="/operations/<%= o.id %>/edit"><%= o.libelle %></a></td>
+      <td class="num"><%= eur(o.montant_ttc) %></td><td><small>n° <%= o.dans_pennylane.numero || '—' %> du <%= dfr(o.dans_pennylane.date) %></small></td></tr>
+  <% }) %>
+  </tbody>
+</table>
+<% } %>
+<% } %>
+
+<% if (faits.length) { %>
+<h2>Historique des envois</h2>
+<table>
+  <thead><tr><th>Le</th><th>Achat</th><th class="num">TTC</th><th>Résultat</th></tr></thead>
+  <tbody>
+  <% faits.forEach(p => { %>
+    <tr><td><%= new Date(p.envoye_le).toLocaleString('fr-FR', { timeZone: 'Europe/Paris' }) %></td>
+      <td><a href="/operations/<%= p.objet_id %>/edit"><%= dfr(p.date_op) %> — <%= p.tiers || p.libelle %></a></td>
+      <td class="num"><%= eur(p.montant_ttc) %></td>
+      <td><%= ST[p.statut] %><% if (p.erreur) { %> <small class="muted"><%= p.erreur.slice(0, 160) %></small><% } %></td></tr>
+  <% }) %>
+  </tbody>
+</table>
+<% } %>
+<%- include('partials/footer') %>

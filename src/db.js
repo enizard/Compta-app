@@ -342,6 +342,22 @@ async function init() {
     ALTER TABLE factures_vente ADD COLUMN IF NOT EXISTS titre TEXT;
     ALTER TABLE factures_vente ADD COLUMN IF NOT EXISTS sans_ecriture BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE devis ADD COLUMN IF NOT EXISTS titre TEXT;
+    CREATE TABLE IF NOT EXISTS pennylane_envois (
+      id SERIAL PRIMARY KEY,
+      type TEXT NOT NULL CHECK (type IN ('vente','achat')),
+      objet_id INTEGER NOT NULL,
+      entite_id INTEGER,
+      statut TEXT NOT NULL,            -- envoye | deja (déjà présente dans Pennylane) | erreur
+      pennylane_id BIGINT,
+      erreur TEXT,
+      envoye_le TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE (type, objet_id));
+    CREATE TABLE IF NOT EXISTS pennylane_tiers (
+      entite_id INTEGER NOT NULL,
+      sens TEXT NOT NULL,              -- client | fournisseur
+      cle TEXT NOT NULL,
+      pennylane_id BIGINT NOT NULL,
+      PRIMARY KEY (entite_id, sens, cle));
   `);
   await pool.query(`UPDATE entites SET devis_prefixe = 'D-' || CASE nom WHEN 'Simple and New' THEN 'SAN' WHEN 'SCI E NIZARD' THEN 'SCI' WHEN 'Memmi' THEN 'MEM'
       ELSE upper(nom) END || '-' WHERE devis_prefixe IS NULL`);

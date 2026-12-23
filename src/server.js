@@ -2984,6 +2984,14 @@ app.post('/admin/investissements/reperer', requireAdmin, async (req, res) => {
   } catch (e) { console.error('Repérage investissements :', e.message); } finally { reperageEnCours = false; }
 });
 
+// Compte de résultat : toutes les opérations enregistrées comptent, rapprochées ou non, y compris les paiements
+// des fournisseurs en session annuelle (opération provisoire créée depuis le relevé, facture récupérée en fin d'année).
+// Dès que la facture d'un de ces paiements est enregistrée à part, c'est elle qui compte : l'opération provisoire
+// (même fournisseur, même société, même montant TTC, à 45 jours près) sort du décompte.
+const SQL_PROVISOIRE_REMPLACEE = `(o.justif_attendu AND o.justif_data IS NULL AND o.fournisseur_id IS NOT NULL AND EXISTS (
+    SELECT 1 FROM operations fx WHERE fx.id <> o.id AND fx.fournisseur_id = o.fournisseur_id AND fx.entite_id IS NOT DISTINCT FROM o.entite_id
+      AND fx.type = o.type AND fx.justif_data IS NOT NULL AND NOT fx.justif_attendu AND NOT fx.perso
+      AND ABS(fx.montant_ttc - o.montant_ttc) < 0.01 AND ABS(fx.date_op - o.date_op) <= 45))`;
 app.get('/resultat', requireAdmin, async (req, res) => {
   const { rows: entites } = await pool.query('SELECT id, nom, debut_exercice FROM entites ORDER BY nom');
   // Exercices proposés : clos l'année de chaque opération (ou l'année suivante pour les exercices décalés).
@@ -3009,7 +3017,7 @@ app.get('/resultat', requireAdmin, async (req, res) => {
       SUM(o.montant_ttc - COALESCE(o.tva, 0)) AS ht
     FROM operations o LEFT JOIN categories c ON c.id = o.categorie_id
       JOIN p ON p.id = COALESCE(o.entite_id, 0) AND o.date_op BETWEEN p.debut AND p.fin
-    WHERE NOT o.perso AND NOT o.investissement
+    WHERE NOT o.perso AND NOT o.investissement AND NOT ${SQL_PROVISOIRE_REMPLACEE}
     GROUP BY 1, 2, 3`, P);
   // Investissements : pas en charge l'année d'achat, mais la dotation aux amortissements de chaque exercice.
   const { rows: inv } = await pool.query(INVEST_SELECT);
@@ -3078,7 +3086,7 @@ app.get('/resultat/detail', requireAdmin, async (req, res) => {
         COALESCE(c.nom, 'Non classé') AS categorie
       FROM operations o LEFT JOIN categories c ON c.id = o.categorie_id
         JOIN p ON p.id = COALESCE(o.entite_id, 0) AND o.date_op BETWEEN p.debut AND p.fin
-      WHERE NOT o.perso AND NOT o.investissement AND o.type = $4 AND ($5 = '' OR COALESCE(c.nom, 'Non classé') = $5)
+      WHERE NOT o.perso AND NOT o.investissement AND NOT ${SQL_PROVISOIRE_REMPLACEE} AND o.type = $4 AND ($5 = '' OR COALESCE(c.nom, 'Non classé') = $5)
       ORDER BY o.date_op, o.id`, [...P, type, categorie]);
     lignes = rows.map((o) => ({ ...o, ht: Number(o.ht), societe: nomEnt(o.entite_id || 0), href: `/operations/${o.id}/edit` }));
   }

@@ -391,7 +391,7 @@ async function init() {
   }
   // BIC / SWIFT du CIC (code banque 30066) ajouté sous l'IBAN de Simple and New sur les factures.
   await pool.query(`UPDATE entites SET facture_banque = facture_banque || E'\nBIC / SWIFT : CMCIFRPP'
-    WHERE nom = 'Simple and New' AND replace(facture_banque, ' ', '') ~* 'FR\\d{2}30066' AND facture_banque !~* '(BIC|SWIFT)'`);
+    WHERE nom = 'Simple and New' AND facture_banque ~ '30066' AND facture_banque !~* '(BIC|SWIFT)'`);
   // Virements Stripe reçus : comptés en revenus automatiquement.
   await pool.query(`UPDATE fournisseurs SET encaissement_auto = TRUE WHERE cle ~ '(^| )stripe( |$)' AND NOT encaissement_auto`);
   // « Sans facture » fusionné dans « Rien à faire ».

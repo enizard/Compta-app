@@ -370,6 +370,28 @@ async function init() {
     await pool.query("INSERT INTO app_config (cle, valeur) VALUES ('devis_num_continu', '1') ON CONFLICT DO NOTHING");
   }
   await pool.query(`UPDATE entites SET facture_adresse = E'16 rue Tony Garnier\n92100 Boulogne-Billancourt' WHERE nom = 'Simple and New' AND facture_adresse IS NULL`);
+  // Factures de vente Simple and New : la numérotation reprend à F132 (la première facture émise, F129, devient F132).
+  if (!(await pool.query("SELECT 1 FROM app_config WHERE cle='factures_san_f132'")).rows[0]) {
+    const { rows: san } = await pool.query("SELECT id FROM entites WHERE nom = 'Simple and New'");
+    if (san[0]) {
+      const sid = san[0].id;
+      const { rows: f } = await pool.query("SELECT id, operation_id, charge_operation_id FROM factures_vente WHERE entite_id=$1 AND numero='F129'", [sid]);
+      const { rows: pris } = await pool.query("SELECT 1 FROM factures_vente WHERE entite_id=$1 AND numero IN ('F130','F131','F132')", [sid]);
+      if (f[0] && !pris[0]) {
+        await pool.query("UPDATE factures_vente SET numero='F132' WHERE id=$1", [f[0].id]);
+        const ops = [f[0].operation_id, f[0].charge_operation_id].filter(Boolean);
+        if (ops.length) {
+          await pool.query(`UPDATE operations SET numero_facture='F132', libelle=replace(libelle, 'F129', 'F132'), notes=replace(notes, 'F129', 'F132')
+            WHERE id = ANY($1)`, [ops]);
+        }
+      }
+      await pool.query('UPDATE entites SET facture_prochain = GREATEST(facture_prochain, 133) WHERE id=$1', [sid]);
+    }
+    await pool.query("INSERT INTO app_config (cle, valeur) VALUES ('factures_san_f132', '1') ON CONFLICT DO NOTHING");
+  }
+  // BIC / SWIFT du CIC (code banque 30066) ajouté sous l'IBAN de Simple and New sur les factures.
+  await pool.query(`UPDATE entites SET facture_banque = facture_banque || E'\nBIC / SWIFT : CMCIFRPP'
+    WHERE nom = 'Simple and New' AND replace(facture_banque, ' ', '') ~* 'FR\\d{2}30066' AND facture_banque !~* '(BIC|SWIFT)'`);
   // Virements Stripe reçus : comptés en revenus automatiquement.
   await pool.query(`UPDATE fournisseurs SET encaissement_auto = TRUE WHERE cle ~ '(^| )stripe( |$)' AND NOT encaissement_auto`);
   // « Sans facture » fusionné dans « Rien à faire ».

@@ -3148,6 +3148,10 @@ app.get('/intergroup', requireAdmin, async (req, res) => {
       AND l.tag ~* '^Remboursement CC'`);
   for (const l of rembCC) mvts.push({ date: l.date_op, nature: 'Remboursement du compte courant', texte: `${l.libelle} (${l.banque} …${l.numero || '?'})${/\?/.test(l.tag || '') ? ' — à confirmer' : ''}`,
     debiteur: -1, creancier: l.entite_id, montant: Math.abs(Number(l.montant)), href: `/rapprochement?compte=${l.compte_id}`, ref: `L${l.id}` });
+  // 2 ter ter. Mouvements saisis à la main (virement absent des relevés chargés).
+  const { rows: manuels } = await pool.query('SELECT * FROM mouvements_manuels');
+  for (const m of manuels) mvts.push({ date: m.date, nature: m.nature, texte: m.libelle || '', debiteur: m.debiteur, creancier: m.creancier,
+    montant: Number(m.montant), href: '', ref: 'saisi' });
   // 2 quater. Dépense payée par une de nos sociétés pour Memmi (document envoyé « C'est pour Memmi ») : Memmi doit.
   const { rows: pourMemmi } = await pool.query(`SELECT l.id, l.date_op, l.libelle, l.montant, c.entite_id, c.banque, c.numero, c.id AS compte_id
     FROM lignes l JOIN comptes c ON c.id = l.compte_id WHERE c.entite_id IS NOT NULL AND l.hors_destination ~* 'memmi'`);

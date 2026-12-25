@@ -445,6 +445,18 @@ async function init() {
     for (const l of lignes) await pool.query('INSERT INTO soldes_ouverture (debiteur, creancier, montant, date_cloture, source) VALUES ($1,$2,$3,$4,$5)', l);
     await pool.query("INSERT INTO app_config (cle, valeur) VALUES ('soldes_ouverture_1', '1') ON CONFLICT DO NOTHING");
   }
+  // Mouvements de compte courant / intergroup saisis à la main (virement absent des relevés chargés dans le logiciel).
+  await pool.query(`CREATE TABLE IF NOT EXISTS mouvements_manuels (id SERIAL PRIMARY KEY, date DATE NOT NULL, nature TEXT NOT NULL,
+    debiteur INT NOT NULL, creancier INT NOT NULL, montant NUMERIC(14,2) NOT NULL, libelle TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+  if (!(await pool.query("SELECT 1 FROM app_config WHERE cle='remb_cc_dec2026'")).rows[0]) {
+    const ids = Object.fromEntries((await pool.query("SELECT nom, id FROM entites WHERE nom IN ('Memmi', 'LMF')")).rows.map((r) => [r.nom, r.id]));
+    // debiteur -1 (associé) / creancier société : le remboursement réduit ce que la société doit à l'associé.
+    if (ids.Memmi) await pool.query(`INSERT INTO mouvements_manuels (date, nature, debiteur, creancier, montant, libelle)
+      VALUES ('2026-12-09', 'Remboursement du compte courant', -1, $1, 10000, 'Memmi → compte courant Emmanuel Nizard (« RBT CC E. NIZAR »)')`, [ids.Memmi]);
+    if (ids.LMF) await pool.query(`INSERT INTO mouvements_manuels (date, nature, debiteur, creancier, montant, libelle)
+      VALUES ('2026-12-25', 'Remboursement du compte courant', -1, $1, 3800, 'LMF → compte courant Emmanuel Nizard (date à confirmer avec le relevé)')`, [ids.LMF]);
+    await pool.query("INSERT INTO app_config (cle, valeur) VALUES ('remb_cc_dec2026', '1') ON CONFLICT DO NOTHING");
+  }
   await pool.query(`CREATE OR REPLACE FUNCTION hors_exercice(cpt INT, d DATE) RETURNS BOOLEAN LANGUAGE sql STABLE AS
     $$ SELECT COALESCE((SELECT d < e.debut_analyse FROM comptes c JOIN entites e ON e.id = c.entite_id WHERE c.id = cpt), FALSE) $$`);
   if (!(await pool.query("SELECT 1 FROM app_config WHERE cle='moyens_memmi_1'")).rows[0]) {

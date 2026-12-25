@@ -57,9 +57,27 @@ async function marquerIntergroup() {
   if (ids.length) await pool.query('UPDATE lignes SET intergroup=TRUE WHERE id = ANY($1)', [ids]);
 }
 
+// Remboursement de compte courant saisi à la main en attendant le relevé : dès que le virement apparaît sur un relevé
+// de la société (même montant, à 60 jours près, sans opération), la ligne prend le relais (marquée « Remboursement CC »)
+// et la saisie manuelle est supprimée.
+async function lierMouvementsManuels() {
+  const { rows } = await pool.query(`SELECT id, date, creancier, montant FROM mouvements_manuels
+    WHERE nature = 'Remboursement du compte courant' AND debiteur = -1`);
+  for (const m of rows) {
+    const { rows: l } = await pool.query(`SELECT l.id FROM lignes l JOIN comptes c ON c.id = l.compte_id
+      WHERE c.entite_id = $1 AND l.montant = -$2::numeric AND l.operation_id IS NULL AND l.tag IS NULL AND NOT l.ignoree
+        AND ABS(l.date_op - $3::date) <= 60
+      ORDER BY (l.libelle ~* 'NIZARD|C/?C|COMPTE COURANT|RBT') DESC, ABS(l.date_op - $3::date) LIMIT 1`, [m.creancier, m.montant, m.date]);
+    if (!l[0]) continue;
+    await pool.query("UPDATE lignes SET tag = 'Remboursement CC' WHERE id = $1", [l[0].id]);
+    await pool.query('DELETE FROM mouvements_manuels WHERE id = $1', [m.id]);
+  }
+}
+
 async function rapprocher() {
   let auto = 0;
   await marquerIntergroup();
+  await lierMouvementsManuels();
   auto += await parNumeroFacture();
 
   // 1) Débits globaux de carte sur le relevé de compte ↔ relevé de carte dont le total correspond.

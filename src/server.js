@@ -213,7 +213,7 @@ app.post('/login', async (req, res) => {
   const { email, password } = req.body;
   const { rows } = await pool.query('SELECT * FROM users WHERE email = lower($1)', [email || '']);
   const u = rows[0];
-  if (!u || !(await bcrypt.compare(password || '', u.password_hash))) {
+  if (!u || !u.password_hash || !(await bcrypt.compare(password || '', u.password_hash))) {
     return res.render('login', { error: 'Email ou mot de passe incorrect.' });
   }
   req.session.regenerate(() => {
@@ -3221,7 +3221,7 @@ app.get('/admin', requireAdmin, async (req, res) => {
 
 // ---------- utilisateurs (profil admin uniquement) ----------
 app.get('/utilisateurs', requireAdmin, async (req, res) => {
-  const { rows: users } = await pool.query('SELECT id, nom, email, is_admin, created_at FROM users ORDER BY nom');
+  const { rows: users } = await pool.query('SELECT id, nom, email, is_admin, created_at, password_hash IS NULL AS invite, invitation_expire FROM users ORDER BY nom');
   res.render('utilisateurs', { users });
 });
 
@@ -3235,21 +3235,72 @@ app.post('/admin/users/:id/profil', requireAdmin, async (req, res) => {
   res.redirect('/utilisateurs');
 });
 
-app.post('/admin/users', requireAdmin, async (req, res) => {
-  const { nom, email, password } = req.body;
-  const is_admin = req.body.profil === 'admin';
-  if (!nom || !email || !password || password.length < 8) {
-    flash(req, 'Nom, email et mot de passe (8 caractères min.) requis.', 'err');
-    return res.redirect('/utilisateurs');
-  }
+// Création d'un utilisateur : pas de mot de passe saisi par l'admin, un lien d'invitation lui est envoyé par email
+// (valable 7 jours) pour qu'il choisisse le sien.
+const hashJeton = (j) => crypto.createHash('sha256').update(j).digest('hex');
+async function inviter(req, userId) {
+  const jeton = crypto.randomBytes(32).toString('base64url');
+  const { rows } = await pool.query(`UPDATE users SET invitation_hash=$1, invitation_expire=NOW() + INTERVAL '7 days'
+    WHERE id=$2 RETURNING nom, email`, [hashJeton(jeton), userId]);
+  const lien = `https://${req.get('host')}/invitation/${jeton}`;
   try {
-    await pool.query('INSERT INTO users (nom, email, password_hash, is_admin) VALUES ($1, lower($2), $3, $4)',
-      [nom, email, await bcrypt.hash(password, 12), !!is_admin]);
-    flash(req, `Utilisateur ${nom} créé.`);
+    const { t, user } = expediteur();
+    await t.sendMail({ from: `Compta BMG <${user}>`, to: rows[0].email, subject: 'Votre accès à la compta',
+      text: `Bonjour ${rows[0].nom},\n\n${req.session.user.nom} vous a créé un accès au logiciel de comptabilité.\n`
+        + `Choisissez votre mot de passe en ouvrant ce lien (valable 7 jours) :\n\n${lien}\n\n`
+        + `Vous vous connecterez ensuite avec votre email : ${rows[0].email}\n` });
+    return { envoye: true, lien };
+  } catch (e) {
+    return { envoye: false, lien, erreur: e.message };
+  }
+}
+
+app.post('/admin/users', requireAdmin, async (req, res) => {
+  const { nom, email } = req.body;
+  const is_admin = req.body.profil === 'admin';
+  if (!nom || !email) { flash(req, 'Nom et email requis.', 'err'); return res.redirect('/utilisateurs'); }
+  let id;
+  try {
+    ({ rows: [{ id }] } = await pool.query('INSERT INTO users (nom, email, password_hash, is_admin) VALUES ($1, lower($2), NULL, $3) RETURNING id',
+      [nom.trim(), email.trim(), !!is_admin]));
   } catch (e) {
     flash(req, 'Cet email existe déjà.', 'err');
+    return res.redirect('/utilisateurs');
   }
+  const r = await inviter(req, id);
+  flash(req, r.envoye ? `Utilisateur ${nom} créé : un lien pour choisir son mot de passe lui a été envoyé à ${email}.`
+    : `Utilisateur ${nom} créé, mais l'email n'a pas pu partir (${r.erreur}). Transmettez-lui ce lien : ${r.lien}`, r.envoye ? undefined : 'err');
   res.redirect('/utilisateurs');
+});
+
+app.post('/admin/users/:id/invitation', requireAdmin, async (req, res) => {
+  const { rows } = await pool.query('SELECT nom, email FROM users WHERE id=$1', [req.params.id]);
+  if (!rows[0]) return res.redirect('/utilisateurs');
+  const r = await inviter(req, Number(req.params.id));
+  flash(req, r.envoye ? `Invitation renvoyée à ${rows[0].email}.` : `L'email n'a pas pu partir (${r.erreur}). Lien : ${r.lien}`, r.envoye ? undefined : 'err');
+  res.redirect('/utilisateurs');
+});
+
+async function utilisateurInvite(jeton) {
+  const { rows } = await pool.query('SELECT id, nom, email, is_admin FROM users WHERE invitation_hash=$1 AND invitation_expire > NOW()', [hashJeton(String(jeton))]);
+  return rows[0];
+}
+app.get('/invitation/:jeton', async (req, res) => {
+  const u = await utilisateurInvite(req.params.jeton);
+  res.render('invitation', { u, jeton: req.params.jeton, error: u ? null : 'Ce lien n\'est plus valable. Demandez une nouvelle invitation.' });
+});
+app.post('/invitation/:jeton', async (req, res) => {
+  const u = await utilisateurInvite(req.params.jeton);
+  if (!u) return res.render('invitation', { u: null, jeton: '', error: 'Ce lien n\'est plus valable. Demandez une nouvelle invitation.' });
+  const { password, confirmation } = req.body;
+  if (!password || password.length < 8 || password !== confirmation) {
+    return res.render('invitation', { u, jeton: req.params.jeton, error: password !== confirmation ? 'Les deux mots de passe sont différents.' : 'Mot de passe : 8 caractères minimum.' });
+  }
+  await pool.query('UPDATE users SET password_hash=$1, invitation_hash=NULL, invitation_expire=NULL WHERE id=$2', [await bcrypt.hash(password, 12), u.id]);
+  req.session.regenerate(() => {
+    req.session.user = { id: u.id, nom: u.nom, email: u.email, is_admin: u.is_admin };
+    res.redirect('/');
+  });
 });
 
 app.post('/admin/users/:id/password', requireAdmin, async (req, res) => {

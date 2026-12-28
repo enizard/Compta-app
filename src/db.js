@@ -457,6 +457,10 @@ async function init() {
       VALUES ('2026-12-25', 'Remboursement du compte courant', -1, $1, 3800, 'LMF → compte courant Emmanuel Nizard (date à confirmer avec le relevé)')`, [ids.LMF]);
     await pool.query("INSERT INTO app_config (cle, valeur) VALUES ('remb_cc_dec2026', '1') ON CONFLICT DO NOTHING");
   }
+  // Invitation : l'utilisateur créé reçoit un lien pour choisir son mot de passe.
+  await pool.query(`ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS invitation_hash TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS invitation_expire TIMESTAMPTZ;`);
   await pool.query(`CREATE OR REPLACE FUNCTION hors_exercice(cpt INT, d DATE) RETURNS BOOLEAN LANGUAGE sql STABLE AS
     $$ SELECT COALESCE((SELECT d < e.debut_analyse FROM comptes c JOIN entites e ON e.id = c.entite_id WHERE c.id = cpt), FALSE) $$`);
   if (!(await pool.query("SELECT 1 FROM app_config WHERE cle='moyens_memmi_1'")).rows[0]) {

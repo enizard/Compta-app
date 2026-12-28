@@ -7,7 +7,8 @@
   <% users.forEach(u => { %>
     <tr>
       <td><strong><%= u.nom %></strong><% if (u.id === user.id) { %> <small class="muted">(vous)</small><% } %></td>
-      <td><%= u.email %></td>
+      <td><%= u.email %><% if (u.invite) { %><br><small class="muted">Invitation <%= u.invitation_expire && new Date(u.invitation_expire) > new Date() ? 'en attente' : 'expirée' %></small>
+        <form method="post" action="/admin/users/<%= u.id %>/invitation" class="inline"><button class="secondary">Renvoyer l'invitation</button></form><% } %></td>
       <td>
         <% if (u.id === user.id) { %>admin<% } else { %>
         <form method="post" action="/admin/users/<%= u.id %>/profil" class="inline">
@@ -42,14 +43,13 @@
   <form method="post" action="/admin/users" class="grid">
     <label>Nom<input name="nom" required></label>
     <label>Email<input type="email" name="email" autocomplete="off" required></label>
-    <label>Mot de passe<input type="password" name="password" autocomplete="new-password" minlength="8" required></label>
     <label>Profil
       <select name="profil">
         <option value="utilisateur">utilisateur</option>
         <option value="admin">admin</option>
       </select>
     </label>
-    <div class="wide"><button>Créer</button></div>
+    <div class="wide"><button>Créer et envoyer l'invitation</button> <small class="muted">Un email avec un lien (valable 7 jours) lui permet de choisir son mot de passe.</small></div>
   </form>
 </div>
 <%- include('partials/footer') %>

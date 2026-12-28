@@ -1,0 +1,15 @@
+<%- include('partials/header') %>
+<div class="card narrow">
+  <h1>Choisir votre mot de passe</h1>
+  <% if (error) { %><div class="flash err"><%= error %></div><% } %>
+  <% if (u) { %>
+  <p>Bonjour <%= u.nom %>, choisissez le mot de passe de votre accès (<%= u.email %>).</p>
+  <form method="post" action="/invitation/<%= jeton %>">
+    <input type="email" name="username" value="<%= u.email %>" autocomplete="username" hidden>
+    <label>Mot de passe <input type="password" name="password" autocomplete="new-password" minlength="8" required autofocus></label>
+    <label>Confirmation <input type="password" name="confirmation" autocomplete="new-password" minlength="8" required></label>
+    <button>Valider et me connecter</button>
+  </form>
+  <% } else { %><p><a href="/login">Aller à la connexion</a></p><% } %>
+</div>
+<%- include('partials/footer') %>

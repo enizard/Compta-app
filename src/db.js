@@ -461,6 +461,12 @@ async function init() {
   await pool.query(`ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS invitation_hash TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS invitation_expire TIMESTAMPTZ;`);
+  if (!(await pool.query("SELECT 1 FROM app_config WHERE cle='remb_cc_memmi_20261229'")).rows[0]) {
+    const { rows: m } = await pool.query("SELECT id FROM entites WHERE nom = 'Memmi'");
+    if (m[0]) await pool.query(`INSERT INTO mouvements_manuels (date, nature, debiteur, creancier, montant, libelle)
+      VALUES ('2026-12-29', 'Remboursement du compte courant', -1, $1, 5800, 'Memmi → compte courant Emmanuel Nizard (virement du 29/12/2026)')`, [m[0].id]);
+    await pool.query("INSERT INTO app_config (cle, valeur) VALUES ('remb_cc_memmi_20261229', '1') ON CONFLICT DO NOTHING");
+  }
   await pool.query(`CREATE OR REPLACE FUNCTION hors_exercice(cpt INT, d DATE) RETURNS BOOLEAN LANGUAGE sql STABLE AS
     $$ SELECT COALESCE((SELECT d < e.debut_analyse FROM comptes c JOIN entites e ON e.id = c.entite_id WHERE c.id = cpt), FALSE) $$`);
   if (!(await pool.query("SELECT 1 FROM app_config WHERE cle='moyens_memmi_1'")).rows[0]) {

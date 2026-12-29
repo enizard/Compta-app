@@ -3390,6 +3390,17 @@ app.get('/factures-vente/:id/pdf', requireAuth, async (req, res) => {
   res.send(pdf);
 });
 
+// Dépose le PDF d'une facture sur une URL d'envoi temporaire du connecteur email (pour le joindre à un email).
+app.post('/factures-vente/:id/pdf-vers', requireAdmin, async (req, res) => {
+  const url = String(req.body.url || req.query.url || '');
+  if (!/^https:\/\/memmi-mail-mcp-[a-z0-9]+\.herokuapp\.com\/u\/[\w-]+$/.test(url)) return res.status(400).json({ erreur: 'URL non autorisée' });
+  const f = await factureVente(req.params.id);
+  if (!f) return res.status(404).json({ erreur: 'facture introuvable' });
+  const pdf = await pdfFacture(f);
+  const r = await fetch(url, { method: 'PUT', body: pdf });
+  res.status(r.ok ? 200 : 502).json({ statut: r.status, reponse: (await r.text()).slice(0, 300) });
+});
+
 app.post('/factures-vente/:id/pennylane', requireAuth, async (req, res) => {
   try {
     const r = await pennylane.envoyerVente(Number(req.params.id), depsPennylane);

@@ -467,6 +467,22 @@ async function init() {
       VALUES ('2026-12-29', 'Remboursement du compte courant', -1, $1, 5800, 'Memmi → compte courant Emmanuel Nizard (virement du 29/12/2026)')`, [m[0].id]);
     await pool.query("INSERT INTO app_config (cle, valeur) VALUES ('remb_cc_memmi_20261229', '1') ON CONFLICT DO NOTHING");
   }
+  // Factures LMF → Simple and New ramenées à la seule part de Léon (coût réel, calcul CREG du 21/12/2026) :
+  // 2024 : 65 473,64 € HT (LMF-PS-1) ; 2025 : 72 414,75 € HT = LMF-PS-2 (30 000) + LMF-PS-3 (42 414,75).
+  if (!(await pool.query("SELECT 1 FROM app_config WHERE cle='lmf_ps_montants_leon'")).rows[0]) {
+    const { rows: lmf } = await pool.query("SELECT id FROM entites WHERE nom = 'LMF'");
+    if (lmf[0]) {
+      for (const [num, ht] of [['LMF-PS-1', 65473.64], ['LMF-PS-3', 42414.75]]) {
+        await pool.query(`UPDATE factures_vente SET lignes = jsonb_build_array(jsonb_build_object('designation', lignes->0->>'designation', 'montant', $1::numeric))
+          WHERE entite_id = $2 AND numero = $3 AND jsonb_array_length(lignes) = 1`, [ht, lmf[0].id, num]);
+      }
+      // Dette de Simple and New envers LMF au 31/12/2025 : 165 466,07 € TTC au lieu de 408 000 €.
+      await pool.query(`UPDATE soldes_ouverture SET montant = 165466.07,
+          source = 'Factures LMF-PS-1 à 3 (déjà comptabilisées en 418 LMF / 408 SaN) : 2024 78 568,37 + 2025 36 000 + complément 2025 50 897,70 TTC'
+        WHERE montant = 408000 AND creancier = $1`, [lmf[0].id]);
+    }
+    await pool.query("INSERT INTO app_config (cle, valeur) VALUES ('lmf_ps_montants_leon', '1') ON CONFLICT DO NOTHING");
+  }
   await pool.query(`CREATE OR REPLACE FUNCTION hors_exercice(cpt INT, d DATE) RETURNS BOOLEAN LANGUAGE sql STABLE AS
     $$ SELECT COALESCE((SELECT d < e.debut_analyse FROM comptes c JOIN entites e ON e.id = c.entite_id WHERE c.id = cpt), FALSE) $$`);
   if (!(await pool.query("SELECT 1 FROM app_config WHERE cle='moyens_memmi_1'")).rows[0]) {

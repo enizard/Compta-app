@@ -483,6 +483,18 @@ async function init() {
     }
     await pool.query("INSERT INTO app_config (cle, valeur) VALUES ('lmf_ps_montants_leon', '1') ON CONFLICT DO NOTHING");
   }
+  // Demande CREG du 30/12/2026 : 2025 facturé en une seule facture LMF-PS-2 (72 414,75 € HT) ; LMF-PS-3 annulée.
+  if (!(await pool.query("SELECT 1 FROM app_config WHERE cle='lmf_ps2_unique_2025'")).rows[0]) {
+    const { rows: lmf } = await pool.query("SELECT id FROM entites WHERE nom = 'LMF'");
+    if (lmf[0]) {
+      await pool.query(`UPDATE factures_vente SET lignes = jsonb_build_array(jsonb_build_object('designation', lignes->0->>'designation', 'montant', 72414.75::numeric))
+        WHERE entite_id = $1 AND numero = 'LMF-PS-2' AND jsonb_array_length(lignes) = 1`, [lmf[0].id]);
+      await pool.query("UPDATE factures_vente SET statut = 'annulee' WHERE entite_id = $1 AND numero = 'LMF-PS-3'", [lmf[0].id]);
+      await pool.query(`UPDATE soldes_ouverture SET source = 'Factures LMF-PS-1 et 2 (déjà comptabilisées en 418 LMF / 408 SaN) : 2024 78 568,37 + 2025 86 897,70 TTC ; LMF-PS-3 annulée'
+        WHERE montant = 165466.07 AND creancier = $1`, [lmf[0].id]);
+    }
+    await pool.query("INSERT INTO app_config (cle, valeur) VALUES ('lmf_ps2_unique_2025', '1') ON CONFLICT DO NOTHING");
+  }
   await pool.query(`CREATE OR REPLACE FUNCTION hors_exercice(cpt INT, d DATE) RETURNS BOOLEAN LANGUAGE sql STABLE AS
     $$ SELECT COALESCE((SELECT d < e.debut_analyse FROM comptes c JOIN entites e ON e.id = c.entite_id WHERE c.id = cpt), FALSE) $$`);
   if (!(await pool.query("SELECT 1 FROM app_config WHERE cle='moyens_memmi_1'")).rows[0]) {

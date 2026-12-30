@@ -19,7 +19,7 @@
       <td><%= f.entite %></td><td><%= f.client_nom %><% if (f.client_entite_id) { %><span class="badge-ig">Intergroupe</span><% } %></td><td><% if (f.devis_id) { %><a href="/devis/<%= f.devis_id %>" onclick="event.stopPropagation()"><%= f.devis_numero %></a><% } %></td>
       <td><small><%= (f.lignes[0] || {}).designation || '' %></small></td>
       <td class="r"><%= fmt(f.totaux.ttc) %></td>
-      <td><% if (f.statut === 'brouillon') { %><span class="warn">Brouillon</span><% } else if (f.reglement === 'Réglé') { %><span class="pos">✓ Réglée</span><% } else { %><span class="neg"><%= f.reglement === 'Partiellement réglé' ? 'Partiellement réglée' : 'Non réglée' %></span><% } %></td>
+      <td><% if (f.statut === 'brouillon') { %><span class="warn">Brouillon</span><% } else if (f.statut === 'annulee') { %><span class="muted">Annulée</span><% } else if (f.reglement === 'Réglé') { %><span class="pos">✓ Réglée</span><% } else { %><span class="neg"><%= f.reglement === 'Partiellement réglé' ? 'Partiellement réglée' : 'Non réglée' %></span><% } %></td>
     </tr>
   <% }) %>
   </tbody>

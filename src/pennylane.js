@@ -231,6 +231,7 @@ async function envoyerVente(id, deps) {
   const f = await deps.factureVente(id);
   if (!f) throw new Error('Facture introuvable.');
   if (f.statut === 'brouillon' || !f.numero) throw new Error('La facture doit être émise avant l\'envoi.');
+  if (f.statut === 'annulee') throw new Error('Facture annulée : elle n\'est pas envoyée.');
   if (!token(f.entite_id)) throw new Error(`Pas de token Pennylane pour ${f.entite}.`);
   if (await dejaEnvoye('vente', f.id)) return { deja: true };
   try {

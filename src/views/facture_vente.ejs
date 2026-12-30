@@ -28,7 +28,7 @@
     <% } else { %>
       <a class="button" href="/factures-vente/<%= f.id %>?imprimer=1" target="_blank">Imprimer / PDF</a>
       <% if (f.operation_id) { %><a class="button secondary" href="/operations/<%= f.operation_id %>/edit">Opération (<%= f.reglement || 'Non réglé' %>)</a><% } %>
-      <% if (typeof pl !== 'undefined' && pl.actif) { %>
+      <% if (typeof pl !== 'undefined' && pl.actif && f.statut !== 'annulee') { %>
         <% if (pl.envoi && ['envoye', 'deja'].includes(pl.envoi.statut)) { %><span class="badge-statut accepte" title="<%= pl.envoi.statut === 'deja' ? 'Déjà présente dans Pennylane' : 'Envoyée le ' + new Date(pl.envoi.envoye_le).toLocaleString('fr-FR', { timeZone: 'Europe/Paris' }) %>">Dans Pennylane</span>
         <% } else { %><form method="post" action="/factures-vente/<%= f.id %>/pennylane" class="inline"><button class="secondary" title="<%= pl.envoi && pl.envoi.erreur ? 'Dernière erreur : ' + pl.envoi.erreur : '' %>"><%= pl.envoi && pl.envoi.statut === 'erreur' ? 'Renvoyer à Pennylane (erreur)' : 'Envoyer à Pennylane' %></button></form><% } %>
       <% } %>
@@ -45,7 +45,7 @@
   <div class="fa-haut">
     <div class="fa-logo"><% if (f.a_logo) { %><img src="/entites/<%= f.entite_id %>/logo" alt="<%= f.entite %>"><% } else { %><strong class="fa-nom"><%= f.entite %></strong><% } %></div>
     <div class="fa-ref">
-      <div class="fa-type"><%= K.devis ? 'Devis' : 'Facture' %><%= !K.devis && f.statut === 'brouillon' ? ' (brouillon)' : '' %></div>
+      <div class="fa-type"><%= K.devis ? 'Devis' : 'Facture' %><%= !K.devis && f.statut === 'brouillon' ? ' (brouillon)' : '' %><%= f.statut === 'annulee' ? ' — ANNULÉE' : '' %></div>
       <div class="fa-num"><%= f.numero || '—' %></div>
       <div class="fa-doux"><%= f.date ? new Date(f.date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) : '' %><% if (K.devis) { %> · valable <%= f.validite_jours %> jours<% } %></div>
       <% if (f.bon_commande) { %><div class="fa-doux">Bon de commande : <%= f.bon_commande %></div><% } %>

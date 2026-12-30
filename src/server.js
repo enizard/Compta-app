@@ -3418,7 +3418,7 @@ app.get('/pennylane', requireAuth, async (req, res) => {
       try { s.me = await pennylane.moi(e.id); } catch (err) { s.erreur = err.message; }
       const { rows: ventes } = await pool.query(`SELECT f.id, f.numero, f.date, f.client_nom, pe.statut, pe.erreur, pe.envoye_le
         FROM factures_vente f LEFT JOIN pennylane_envois pe ON pe.type='vente' AND pe.objet_id=f.id
-        WHERE f.entite_id=$1 AND f.statut <> 'brouillon' AND f.numero IS NOT NULL ORDER BY f.date, f.id`, [e.id]);
+        WHERE f.entite_id=$1 AND f.statut NOT IN ('brouillon', 'annulee') AND f.numero IS NOT NULL ORDER BY f.date, f.id`, [e.id]);
       s.ventes = ventes;
       const achats = await pennylane.achatsCandidats(e.id);
       s.achats = { total: achats.length, envoye: achats.filter((a) => a.pl_statut === 'envoye').length,

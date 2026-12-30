@@ -3403,7 +3403,7 @@ app.post('/factures-vente/:id/pdf-vers', requireAdmin, async (req, res) => {
 
 app.post('/factures-vente/:id/pennylane', requireAuth, async (req, res) => {
   try {
-    const r = await pennylane.envoyerVente(Number(req.params.id), depsPennylane, { forcer: req.body.forcer === '1' || req.query.forcer === '1' });
+    const r = await pennylane.envoyerVente(Number(req.params.id), depsPennylane, { forcer: (req.body || {}).forcer === '1' || req.query.forcer === '1' });
     flash(req, r.deja ? 'Cette facture est déjà dans Pennylane.' : 'Facture envoyée à Pennylane.');
   } catch (e) { flash(req, e.message, 'err'); }
   res.redirect(`/factures-vente/${Number(req.params.id)}`);

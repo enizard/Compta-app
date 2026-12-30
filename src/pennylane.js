@@ -227,16 +227,17 @@ function corpsVente(f, fichierId, clientId) {
 }
 
 // deps.factureVente(id) → facture avec totaux ; deps.pdfFacture(f) → Buffer PDF
-async function envoyerVente(id, deps) {
+async function envoyerVente(id, deps, { forcer = false } = {}) {
   const f = await deps.factureVente(id);
   if (!f) throw new Error('Facture introuvable.');
   if (f.statut === 'brouillon' || !f.numero) throw new Error('La facture doit être émise avant l\'envoi.');
   if (f.statut === 'annulee') throw new Error('Facture annulée : elle n\'est pas envoyée.');
   if (!token(f.entite_id)) throw new Error(`Pas de token Pennylane pour ${f.entite}.`);
-  if (await dejaEnvoye('vente', f.id)) return { deja: true };
+  if (!forcer && await dejaEnvoye('vente', f.id)) return { deja: true };
   try {
     // Déjà présente dans Pennylane (envoi précédent dont la réponse s'est perdue) ?
-    const ex = await tout(f.entite_id, '/customer_invoices', [{ field: 'invoice_number', operator: 'eq', value: f.numero }]).catch(() => []);
+    // forcer : la facture remplace une version saisie à la main par le cabinet (qui supprimera l'ancienne).
+    const ex = forcer ? [] : await tout(f.entite_id, '/customer_invoices', [{ field: 'invoice_number', operator: 'eq', value: f.numero }]).catch(() => []);
     if (ex[0]) { await noter('vente', f.id, f.entite_id, 'deja', ex[0].id); return { deja: true, id: ex[0].id }; }
     const clientId = await client(f.entite_id, f);
     const pdf = await deps.pdfFacture(f);

@@ -29,7 +29,7 @@
       <a class="button" href="/factures-vente/<%= f.id %>?imprimer=1" target="_blank">Imprimer / PDF</a>
       <% if (f.operation_id) { %><a class="button secondary" href="/operations/<%= f.operation_id %>/edit">Opération (<%= f.reglement || 'Non réglé' %>)</a><% } %>
       <% if (typeof pl !== 'undefined' && pl.actif && f.statut !== 'annulee') { %>
-        <% if (pl.envoi && ['envoye', 'deja'].includes(pl.envoi.statut)) { %><span class="badge-statut accepte" title="<%= pl.envoi.statut === 'deja' ? 'Déjà présente dans Pennylane' : 'Envoyée le ' + new Date(pl.envoi.envoye_le).toLocaleString('fr-FR', { timeZone: 'Europe/Paris' }) %>">Dans Pennylane</span>
+        <% if (pl.envoi && ['envoye', 'deja'].includes(pl.envoi.statut)) { %><% if (pl.envoi.statut === 'deja') { %><form method="post" action="/factures-vente/<%= f.id %>/pennylane?forcer=1" class="inline" onsubmit="return confirm('Une facture de même numéro est déjà dans Pennylane (saisie par le cabinet ?). Envoyer quand même cette version ?')"><button class="secondary">Renvoyer cette version</button></form><% } %><span class="badge-statut accepte" title="<%= pl.envoi.statut === 'deja' ? 'Déjà présente dans Pennylane' : 'Envoyée le ' + new Date(pl.envoi.envoye_le).toLocaleString('fr-FR', { timeZone: 'Europe/Paris' }) %>">Dans Pennylane</span>
         <% } else { %><form method="post" action="/factures-vente/<%= f.id %>/pennylane" class="inline"><button class="secondary" title="<%= pl.envoi && pl.envoi.erreur ? 'Dernière erreur : ' + pl.envoi.erreur : '' %>"><%= pl.envoi && pl.envoi.statut === 'erreur' ? 'Renvoyer à Pennylane (erreur)' : 'Envoyer à Pennylane' %></button></form><% } %>
       <% } %>
     <% } %>
